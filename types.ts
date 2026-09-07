@@ -58,6 +58,45 @@ export interface AiResponse {
   debug: DebugInfo;
 }
 
+export type GestureType = 'idle' | 'pinch' | 'fist' | 'peace' | 'thumbs_up' | 'open_palm' | 'pointing';
+
+export type ShotType = 'normal' | 'bomb' | 'triple';
+
+export interface FallingBubble {
+  id: string;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  color: BubbleColor;
+  alpha: number;
+  rotation: number;
+  rotSpeed: number;
+}
+
+export interface FloatingText {
+  id: string;
+  text: string;
+  x: number;
+  y: number;
+  vy: number;
+  color: string;
+  alpha: number;
+  scale: number;
+}
+
+export interface Projectile {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  color: BubbleColor;
+  shotType: ShotType;
+  radius: number;
+  startTime: number;
+  active: boolean;
+}
+
 // MediaPipe Type Definitions (Augmenting window)
 declare global {
   interface Window {
