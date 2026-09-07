@@ -73,16 +73,35 @@ export interface FlyingBird {
 }
 
 const GRAVITY = 0.38;
-const GROUND_OFFSET = 70;
 const MAX_DRAG = 145;
 const PINCH_GRAB_DIST = 0.065;
 const PINCH_HOLD_DIST = 0.075;
 const MIN_FIRE_DRAG = 25;
 
-// Dynamic responsive positioning: Moves pole to comfortable mid-left area so webcam easily tracks hand
+const getGroundOffset = (height: number): number => {
+  return height < 550 ? 50 : 70;
+};
+
+// Dynamic responsive positioning: Moves pole to comfortable mid-left area across desktop, tablet, and mobile
 const getSlingshotPos = (width: number, height: number): Point => {
-  const sx = Math.max(140, Math.min(Math.round(width * 0.35), 450));
-  const sy = height < 550 ? Math.max(140, height - 160) : Math.max(180, height - 230);
+  const groundOffset = getGroundOffset(height);
+  const groundY = height - groundOffset;
+
+  let xRatio = 0.34;
+  let poleHeight = 150;
+
+  if (width < 600) {
+    // Mobile phones: compact offset leaving room for fortress on right half
+    xRatio = 0.25;
+    poleHeight = height < 500 ? 75 : 100;
+  } else if (width < 1024) {
+    // Tablets: well-balanced mid-left positioning
+    xRatio = 0.29;
+    poleHeight = height < 650 ? 110 : 130;
+  }
+
+  const sx = Math.max(75, Math.min(Math.round(width * xRatio), 450));
+  const sy = Math.max(90, groundY - poleHeight);
   return { x: sx, y: sy };
 };
 
@@ -186,8 +205,36 @@ const AngryBirdsSlingshot: React.FC = () => {
 
   // --- 4 EXPANDED HANDCRAFTED LEVELS ---
   const loadLevel = useCallback((lvl: number, canvasWidth: number, canvasHeight: number) => {
-    const groundY = canvasHeight - GROUND_OFFSET;
-    const fortressX = Math.max(canvasWidth * 0.65, Math.min(canvasWidth * 0.78, canvasWidth - 140));
+    const groundOffset = getGroundOffset(canvasHeight);
+    const groundY = canvasHeight - groundOffset;
+
+    // Responsive scaling: scales structures cleanly on mobile (<600px) and tablet (<1024px)
+    const s = Math.max(0.52, Math.min(1.0, Math.min(canvasWidth / 1120, canvasHeight / 680)));
+    
+    // Position fortress centered in right half, keeping margins safe on phone, tablet & desktop
+    const fortressX = canvasWidth < 600
+      ? Math.round(canvasWidth * 0.75)
+      : canvasWidth < 1024
+        ? Math.round(canvasWidth * 0.74)
+        : Math.max(canvasWidth * 0.65, Math.min(canvasWidth * 0.78, canvasWidth - 140));
+
+    const mkB = (id: string, dx: number, dy: number, w: number, h: number, hp: number, material: MaterialType, color: string, borderColor: string): Block => ({
+      id,
+      x: Math.round(fortressX + dx * s),
+      y: Math.round(groundY - dy * s),
+      w: Math.round(w * s),
+      h: Math.round(h * s),
+      angle: 0, vx: 0, vy: 0, vAngle: 0,
+      hp, maxHp: hp, material, color, borderColor, isAwake: false
+    });
+
+    const mkP = (id: string, dx: number, dy: number, radius: number, hp: number, isKing?: boolean): Pig => ({
+      id,
+      x: Math.round(fortressX + dx * s),
+      y: Math.round(groundY - dy * s),
+      radius: Math.round(radius * s),
+      vx: 0, vy: 0, hp, alive: true, isKing
+    });
 
     flyingBirds.current = [];
     particles.current = [];
@@ -207,105 +254,90 @@ const AngryBirdsSlingshot: React.FC = () => {
     if (lvl === 1) {
       // LEVEL 1: The Wooden Watchtower (9 blocks, 2 pigs)
       blocks.current = [
-        { id: 'b1', x: fortressX - 55, y: groundY - 40, w: 22, h: 80, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 60, maxHp: 60, material: 'wood', color: '#8d6e63', borderColor: '#5d4037', isAwake: false },
-        { id: 'b2', x: fortressX + 55, y: groundY - 40, w: 22, h: 80, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 60, maxHp: 60, material: 'wood', color: '#8d6e63', borderColor: '#5d4037', isAwake: false },
-        { id: 'b3', x: fortressX, y: groundY - 88, w: 145, h: 16, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 55, maxHp: 55, material: 'wood', color: '#a1887f', borderColor: '#5d4037', isAwake: false },
-        { id: 'b4', x: fortressX - 35, y: groundY - 134, w: 18, h: 76, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 50, maxHp: 50, material: 'wood', color: '#8d6e63', borderColor: '#5d4037', isAwake: false },
-        { id: 'b5', x: fortressX + 35, y: groundY - 134, w: 18, h: 76, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 50, maxHp: 50, material: 'wood', color: '#8d6e63', borderColor: '#5d4037', isAwake: false },
-        { id: 'b6', x: fortressX, y: groundY - 180, w: 110, h: 16, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 45, maxHp: 45, material: 'glass', color: 'rgba(128, 222, 234, 0.75)', borderColor: '#26c6da', isAwake: false },
-        { id: 'b7', x: fortressX, y: groundY - 208, w: 30, h: 40, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 40, maxHp: 40, material: 'wood', color: '#8d6e63', borderColor: '#5d4037', isAwake: false },
+        mkB('b1', -55, 40, 22, 80, 60, 'wood', '#8d6e63', '#5d4037'),
+        mkB('b2', 55, 40, 22, 80, 60, 'wood', '#8d6e63', '#5d4037'),
+        mkB('b3', 0, 88, 145, 16, 55, 'wood', '#a1887f', '#5d4037'),
+        mkB('b4', -35, 134, 18, 76, 50, 'wood', '#8d6e63', '#5d4037'),
+        mkB('b5', 35, 134, 18, 76, 50, 'wood', '#8d6e63', '#5d4037'),
+        mkB('b6', 0, 180, 110, 16, 45, 'glass', 'rgba(128, 222, 234, 0.75)', '#26c6da'),
+        mkB('b7', 0, 208, 30, 40, 40, 'wood', '#8d6e63', '#5d4037'),
       ];
 
       pigs.current = [
-        { id: 'p1', x: fortressX, y: groundY - 20, radius: 20, vx: 0, vy: 0, hp: 30, alive: true },
-        { id: 'p2', x: fortressX, y: groundY - 116, radius: 18, vx: 0, vy: 0, hp: 25, alive: true }
+        mkP('p1', 0, 20, 20, 30),
+        mkP('p2', 0, 116, 18, 25)
       ];
     } else if (lvl === 2) {
       // LEVEL 2: The TNT Citadel (14 blocks, 3 pigs)
       blocks.current = [
-        { id: 'b1', x: fortressX - 80, y: groundY - 45, w: 26, h: 90, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 140, maxHp: 140, material: 'stone', color: '#78909c', borderColor: '#455a64', isAwake: false },
-        { id: 'tnt1', x: fortressX, y: groundY - 20, w: 40, h: 40, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 15, maxHp: 15, material: 'tnt', color: '#e53935', borderColor: '#b71c1c', isAwake: false },
-        { id: 'b2', x: fortressX + 80, y: groundY - 45, w: 26, h: 90, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 140, maxHp: 140, material: 'stone', color: '#78909c', borderColor: '#455a64', isAwake: false },
-        { id: 'b3', x: fortressX, y: groundY - 98, w: 200, h: 18, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 120, maxHp: 120, material: 'stone', color: '#90a4ae', borderColor: '#455a64', isAwake: false },
-        { id: 'b4', x: fortressX - 55, y: groundY - 145, w: 20, h: 76, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 55, maxHp: 55, material: 'wood', color: '#8d6e63', borderColor: '#5d4037', isAwake: false },
-        { id: 'b5', x: fortressX + 55, y: groundY - 145, w: 20, h: 76, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 55, maxHp: 55, material: 'wood', color: '#8d6e63', borderColor: '#5d4037', isAwake: false },
-        { id: 'b6', x: fortressX, y: groundY - 190, w: 150, h: 16, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 50, maxHp: 50, material: 'wood', color: '#a1887f', borderColor: '#5d4037', isAwake: false },
-        { id: 'b7', x: fortressX - 25, y: groundY - 225, w: 16, h: 54, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 25, maxHp: 25, material: 'glass', color: 'rgba(128, 222, 234, 0.75)', borderColor: '#26c6da', isAwake: false },
-        { id: 'b8', x: fortressX + 25, y: groundY - 225, w: 16, h: 54, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 25, maxHp: 25, material: 'glass', color: 'rgba(128, 222, 234, 0.75)', borderColor: '#26c6da', isAwake: false },
-        { id: 'b9', x: fortressX, y: groundY - 258, w: 80, h: 12, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 35, maxHp: 35, material: 'wood', color: '#8d6e63', borderColor: '#5d4037', isAwake: false }
+        mkB('b1', -80, 45, 26, 90, 140, 'stone', '#78909c', '#455a64'),
+        mkB('tnt1', 0, 20, 40, 40, 15, 'tnt', '#e53935', '#b71c1c'),
+        mkB('b2', 80, 45, 26, 90, 140, 'stone', '#78909c', '#455a64'),
+        mkB('b3', 0, 98, 200, 18, 120, 'stone', '#90a4ae', '#455a64'),
+        mkB('b4', -55, 145, 20, 76, 55, 'wood', '#8d6e63', '#5d4037'),
+        mkB('b5', 55, 145, 20, 76, 55, 'wood', '#8d6e63', '#5d4037'),
+        mkB('b6', 0, 190, 150, 16, 50, 'wood', '#a1887f', '#5d4037'),
+        mkB('b7', -25, 225, 16, 54, 25, 'glass', 'rgba(128, 222, 234, 0.75)', '#26c6da'),
+        mkB('b8', 25, 225, 16, 54, 25, 'glass', 'rgba(128, 222, 234, 0.75)', '#26c6da'),
+        mkB('b9', 0, 258, 80, 12, 35, 'wood', '#8d6e63', '#5d4037'),
       ];
 
       pigs.current = [
-        { id: 'p1', x: fortressX - 45, y: groundY - 20, radius: 18, vx: 0, vy: 0, hp: 30, alive: true },
-        { id: 'p2', x: fortressX + 45, y: groundY - 20, radius: 18, vx: 0, vy: 0, hp: 30, alive: true },
-        { id: 'p3', x: fortressX, y: groundY - 124, radius: 22, vx: 0, vy: 0, hp: 40, alive: true }
+        mkP('p1', -45, 20, 18, 30),
+        mkP('p2', 45, 20, 18, 30),
+        mkP('p3', 0, 124, 22, 40)
       ];
     } else if (lvl === 3) {
       // LEVEL 3: The Ice & Stone Bastion (18 blocks, 4 pigs)
       blocks.current = [
-        // Ground stone pillars
-        { id: 'b1', x: fortressX - 100, y: groundY - 50, w: 26, h: 100, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 150, maxHp: 150, material: 'stone', color: '#78909c', borderColor: '#455a64', isAwake: false },
-        { id: 'tnt1', x: fortressX - 50, y: groundY - 20, w: 38, h: 38, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 15, maxHp: 15, material: 'tnt', color: '#e53935', borderColor: '#b71c1c', isAwake: false },
-        { id: 'b2', x: fortressX, y: groundY - 50, w: 26, h: 100, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 150, maxHp: 150, material: 'stone', color: '#78909c', borderColor: '#455a64', isAwake: false },
-        { id: 'tnt2', x: fortressX + 50, y: groundY - 20, w: 38, h: 38, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 15, maxHp: 15, material: 'tnt', color: '#e53935', borderColor: '#b71c1c', isAwake: false },
-        { id: 'b3', x: fortressX + 100, y: groundY - 50, w: 26, h: 100, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 150, maxHp: 150, material: 'stone', color: '#78909c', borderColor: '#455a64', isAwake: false },
-        // Lower stone deck
-        { id: 'b4', x: fortressX, y: groundY - 108, w: 235, h: 18, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 130, maxHp: 130, material: 'stone', color: '#90a4ae', borderColor: '#455a64', isAwake: false },
-        // Middle glass pillars
-        { id: 'b5', x: fortressX - 65, y: groundY - 150, w: 18, h: 66, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 25, maxHp: 25, material: 'glass', color: 'rgba(128, 222, 234, 0.75)', borderColor: '#26c6da', isAwake: false },
-        { id: 'b6', x: fortressX + 65, y: groundY - 150, w: 18, h: 66, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 25, maxHp: 25, material: 'glass', color: 'rgba(128, 222, 234, 0.75)', borderColor: '#26c6da', isAwake: false },
-        { id: 'b7', x: fortressX, y: groundY - 190, w: 170, h: 16, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 50, maxHp: 50, material: 'wood', color: '#a1887f', borderColor: '#5d4037', isAwake: false },
-        // Upper glass dome
-        { id: 'b8', x: fortressX - 35, y: groundY - 228, w: 16, h: 60, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 25, maxHp: 25, material: 'glass', color: 'rgba(128, 222, 234, 0.75)', borderColor: '#26c6da', isAwake: false },
-        { id: 'b9', x: fortressX + 35, y: groundY - 228, w: 16, h: 60, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 25, maxHp: 25, material: 'glass', color: 'rgba(128, 222, 234, 0.75)', borderColor: '#26c6da', isAwake: false },
-        { id: 'b10', x: fortressX, y: groundY - 264, w: 100, h: 12, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 35, maxHp: 35, material: 'wood', color: '#8d6e63', borderColor: '#5d4037', isAwake: false },
+        mkB('b1', -100, 50, 26, 100, 150, 'stone', '#78909c', '#455a64'),
+        mkB('tnt1', -50, 20, 38, 38, 15, 'tnt', '#e53935', '#b71c1c'),
+        mkB('b2', 0, 50, 26, 100, 150, 'stone', '#78909c', '#455a64'),
+        mkB('tnt2', 50, 20, 38, 38, 15, 'tnt', '#e53935', '#b71c1c'),
+        mkB('b3', 100, 50, 26, 100, 150, 'stone', '#78909c', '#455a64'),
+        mkB('b4', 0, 108, 235, 18, 130, 'stone', '#90a4ae', '#455a64'),
+        mkB('b5', -65, 150, 18, 66, 25, 'glass', 'rgba(128, 222, 234, 0.75)', '#26c6da'),
+        mkB('b6', 65, 150, 18, 66, 25, 'glass', 'rgba(128, 222, 234, 0.75)', '#26c6da'),
+        mkB('b7', 0, 190, 170, 16, 50, 'wood', '#a1887f', '#5d4037'),
+        mkB('b8', -35, 228, 16, 60, 25, 'glass', 'rgba(128, 222, 234, 0.75)', '#26c6da'),
+        mkB('b9', 35, 228, 16, 60, 25, 'glass', 'rgba(128, 222, 234, 0.75)', '#26c6da'),
+        mkB('b10', 0, 264, 100, 12, 35, 'wood', '#8d6e63', '#5d4037'),
       ];
 
       pigs.current = [
-        { id: 'p1', x: fortressX - 50, y: groundY - 55, radius: 18, vx: 0, vy: 0, hp: 25, alive: true },
-        { id: 'p2', x: fortressX + 50, y: groundY - 55, radius: 18, vx: 0, vy: 0, hp: 25, alive: true },
-        { id: 'p3', x: fortressX, y: groundY - 134, radius: 20, vx: 0, vy: 0, hp: 35, alive: true },
-        { id: 'p4', x: fortressX, y: groundY - 212, radius: 22, vx: 0, vy: 0, hp: 45, alive: true, isKing: true }
+        mkP('p1', -50, 55, 18, 25),
+        mkP('p2', 50, 55, 18, 25),
+        mkP('p3', 0, 134, 20, 35),
+        mkP('p4', 0, 212, 22, 45, true)
       ];
     } else {
       // LEVEL 4: Fortress Overlord Mega Castle (24 blocks, 5 pigs, King Pig)
       blocks.current = [
-        // Triple stone foundation pillars
-        { id: 'b1', x: fortressX - 110, y: groundY - 55, w: 26, h: 110, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 160, maxHp: 160, material: 'stone', color: '#78909c', borderColor: '#455a64', isAwake: false },
-        { id: 'tnt1', x: fortressX - 60, y: groundY - 20, w: 40, h: 40, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 15, maxHp: 15, material: 'tnt', color: '#e53935', borderColor: '#b71c1c', isAwake: false },
-        { id: 'b2', x: fortressX - 10, y: groundY - 55, w: 26, h: 110, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 160, maxHp: 160, material: 'stone', color: '#78909c', borderColor: '#455a64', isAwake: false },
-        { id: 'tnt2', x: fortressX + 40, y: groundY - 20, w: 40, h: 40, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 15, maxHp: 15, material: 'tnt', color: '#e53935', borderColor: '#b71c1c', isAwake: false },
-        { id: 'b3', x: fortressX + 90, y: groundY - 55, w: 26, h: 110, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 160, maxHp: 160, material: 'stone', color: '#78909c', borderColor: '#455a64', isAwake: false },
-        { id: 'tnt3', x: fortressX + 140, y: groundY - 20, w: 40, h: 40, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 15, maxHp: 15, material: 'tnt', color: '#e53935', borderColor: '#b71c1c', isAwake: false },
-        { id: 'b4', x: fortressX + 190, y: groundY - 55, w: 26, h: 110, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 160, maxHp: 160, material: 'stone', color: '#78909c', borderColor: '#455a64', isAwake: false },
-        
-        // Lower stone foundation span
-        { id: 'b5', x: fortressX + 40, y: groundY - 118, w: 330, h: 18, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 140, maxHp: 140, material: 'stone', color: '#90a4ae', borderColor: '#455a64', isAwake: false },
-        
-        // Second tier wooden towers
-        { id: 'b6', x: fortressX - 70, y: groundY - 165, w: 20, h: 76, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 60, maxHp: 60, material: 'wood', color: '#8d6e63', borderColor: '#5d4037', isAwake: false },
-        { id: 'b7', x: fortressX + 10, y: groundY - 165, w: 20, h: 76, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 60, maxHp: 60, material: 'wood', color: '#8d6e63', borderColor: '#5d4037', isAwake: false },
-        { id: 'b8', x: fortressX + 90, y: groundY - 165, w: 20, h: 76, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 60, maxHp: 60, material: 'wood', color: '#8d6e63', borderColor: '#5d4037', isAwake: false },
-        { id: 'b9', x: fortressX + 170, y: groundY - 165, w: 20, h: 76, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 60, maxHp: 60, material: 'wood', color: '#8d6e63', borderColor: '#5d4037', isAwake: false },
-        
-        // Second tier wooden deck
-        { id: 'b10', x: fortressX + 50, y: groundY - 210, w: 270, h: 16, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 65, maxHp: 65, material: 'wood', color: '#a1887f', borderColor: '#5d4037', isAwake: false },
-        
-        // Royal glass observation pavilion
-        { id: 'b11', x: fortressX - 20, y: groundY - 250, w: 16, h: 64, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 30, maxHp: 30, material: 'glass', color: 'rgba(128, 222, 234, 0.75)', borderColor: '#26c6da', isAwake: false },
-        { id: 'b12', x: fortressX + 120, y: groundY - 250, w: 16, h: 64, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 30, maxHp: 30, material: 'glass', color: 'rgba(128, 222, 234, 0.75)', borderColor: '#26c6da', isAwake: false },
-        { id: 'b13', x: fortressX + 50, y: groundY - 290, w: 170, h: 16, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 50, maxHp: 50, material: 'wood', color: '#8d6e63', borderColor: '#5d4037', isAwake: false },
-        
-        // Crown battlement peak
-        { id: 'b14', x: fortressX + 50, y: groundY - 325, w: 50, h: 54, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 45, maxHp: 45, material: 'stone', color: '#78909c', borderColor: '#455a64', isAwake: false }
+        mkB('b1', -110, 55, 26, 110, 160, 'stone', '#78909c', '#455a64'),
+        mkB('tnt1', -60, 20, 40, 40, 15, 'tnt', '#e53935', '#b71c1c'),
+        mkB('b2', -10, 55, 26, 110, 160, 'stone', '#78909c', '#455a64'),
+        mkB('tnt2', 40, 20, 40, 40, 15, 'tnt', '#e53935', '#b71c1c'),
+        mkB('b3', 90, 55, 26, 110, 160, 'stone', '#78909c', '#455a64'),
+        mkB('tnt3', 140, 20, 40, 40, 15, 'tnt', '#e53935', '#b71c1c'),
+        mkB('b4', 190, 55, 26, 110, 160, 'stone', '#78909c', '#455a64'),
+        mkB('b5', 40, 118, 330, 18, 140, 'stone', '#90a4ae', '#455a64'),
+        mkB('b6', -70, 165, 20, 76, 60, 'wood', '#8d6e63', '#5d4037'),
+        mkB('b7', 10, 165, 20, 76, 60, 'wood', '#8d6e63', '#5d4037'),
+        mkB('b8', 90, 165, 20, 76, 60, 'wood', '#8d6e63', '#5d4037'),
+        mkB('b9', 170, 165, 20, 76, 60, 'wood', '#8d6e63', '#5d4037'),
+        mkB('b10', 50, 210, 270, 16, 65, 'wood', '#a1887f', '#5d4037'),
+        mkB('b11', -20, 250, 16, 64, 30, 'glass', 'rgba(128, 222, 234, 0.75)', '#26c6da'),
+        mkB('b12', 120, 250, 16, 64, 30, 'glass', 'rgba(128, 222, 234, 0.75)', '#26c6da'),
+        mkB('b13', 50, 290, 170, 16, 50, 'wood', '#8d6e63', '#5d4037'),
+        mkB('b14', 50, 325, 50, 54, 45, 'stone', '#78909c', '#455a64'),
       ];
 
       pigs.current = [
-        { id: 'p1', x: fortressX - 60, y: groundY - 60, radius: 18, vx: 0, vy: 0, hp: 30, alive: true },
-        { id: 'p2', x: fortressX + 40, y: groundY - 60, radius: 18, vx: 0, vy: 0, hp: 30, alive: true },
-        { id: 'p3', x: fortressX + 140, y: groundY - 60, radius: 18, vx: 0, vy: 0, hp: 30, alive: true },
-        { id: 'p4', x: fortressX - 30, y: groundY - 150, radius: 20, vx: 0, vy: 0, hp: 35, alive: true },
-        { id: 'p5', x: fortressX + 50, y: groundY - 245, radius: 26, vx: 0, vy: 0, hp: 80, alive: true, isKing: true }
+        mkP('p1', -60, 60, 18, 30),
+        mkP('p2', 40, 60, 18, 30),
+        mkP('p3', 140, 60, 18, 30),
+        mkP('p4', -30, 150, 20, 35),
+        mkP('p5', 50, 245, 26, 80, true)
       ];
     }
 
@@ -709,6 +741,9 @@ const AngryBirdsSlingshot: React.FC = () => {
         if (!isPinching.current && flyingBirds.current.length === 0) {
           pullPos.current = { ...anchorPos.current };
         }
+        if (!hasShotFired.current && flyingBirds.current.length === 0) {
+          loadLevel(levelRef.current, canvas.width, canvas.height);
+        }
       }
 
       ctx.save();
@@ -727,11 +762,12 @@ const AngryBirdsSlingshot: React.FC = () => {
       ctx.fillStyle = 'rgba(18, 18, 18, 0.84)';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-      const groundY = canvas.height - GROUND_OFFSET;
+      const groundOffset = getGroundOffset(canvas.height);
+      const groundY = canvas.height - groundOffset;
 
       // Ground Line
       ctx.fillStyle = '#263238';
-      ctx.fillRect(0, groundY, canvas.width, GROUND_OFFSET);
+      ctx.fillRect(0, groundY, canvas.width, groundOffset);
       ctx.fillStyle = '#37474f';
       ctx.fillRect(0, groundY, canvas.width, 6);
 
@@ -832,23 +868,26 @@ const AngryBirdsSlingshot: React.FC = () => {
 
           // 2. Currently pinching: drag while pinch is held, release to fire
           if (isPinching.current) {
+            const currentMaxDrag = Math.min(MAX_DRAG, Math.max(65, Math.round(canvas.width * 0.24)));
+            const currentMinFire = Math.min(MIN_FIRE_DRAG, Math.round(currentMaxDrag * 0.25));
+
             if (pinchDist < PINCH_HOLD_DIST) {
               pullPos.current = { x: handPos.x, y: handPos.y };
               const dragDx = pullPos.current.x - anchorPos.current.x;
               const dragDy = pullPos.current.y - anchorPos.current.y;
               const dragDist = Math.hypot(dragDx, dragDy);
 
-              if (dragDist > MAX_DRAG) {
+              if (dragDist > currentMaxDrag) {
                 const angle = Math.atan2(dragDy, dragDx);
-                pullPos.current.x = anchorPos.current.x + Math.cos(angle) * MAX_DRAG;
-                pullPos.current.y = anchorPos.current.y + Math.sin(angle) * MAX_DRAG;
+                pullPos.current.x = anchorPos.current.x + Math.cos(angle) * currentMaxDrag;
+                pullPos.current.y = anchorPos.current.y + Math.sin(angle) * currentMaxDrag;
               }
 
-              const pPct = Math.round(Math.min(100, (dragDist / MAX_DRAG) * 100));
+              const pPct = Math.round(Math.min(100, (dragDist / currentMaxDrag) * 100));
               setPullPowerPct(pPct);
 
               if (dragDist > 20) {
-                sound.playStretch(dragDist / MAX_DRAG);
+                sound.playStretch(dragDist / currentMaxDrag);
               }
             } else {
               // User opened fingers: immediately release and trigger!
@@ -859,11 +898,12 @@ const AngryBirdsSlingshot: React.FC = () => {
               isPinching.current = false;
               setPullPowerPct(0);
 
-              // Easy and responsive to trigger: once dragged at least 25px, fire!
-              if (stretchDist >= MIN_FIRE_DRAG) {
+              // Easy and responsive to trigger across screen sizes
+              if (stretchDist >= currentMinFire) {
                 const power = stretchDist * 0.165;
                 const angle = Math.atan2(dy, dx);
                 const birdType = currentBirdType.current;
+                const birdRadius = Math.round(BIRD_CONFIG[birdType].radius * Math.max(0.72, Math.min(1.0, canvas.width / 1100)));
 
                 sound.playBirdChirp(birdType);
                 hasShotFired.current = true;
@@ -873,7 +913,7 @@ const AngryBirdsSlingshot: React.FC = () => {
                   y: anchorPos.current.y,
                   vx: Math.cos(angle) * power,
                   vy: Math.sin(angle) * power,
-                  radius: BIRD_CONFIG[birdType].radius,
+                  radius: birdRadius,
                   type: birdType,
                   active: true,
                   startTime: performance.now()
@@ -1014,7 +1054,8 @@ const AngryBirdsSlingshot: React.FC = () => {
       }
 
       if (flyingBirds.current.length === 0 && birdsRemaining.current > 0 && !levelClearedRef.current) {
-        drawBird(ctx, pullPos.current.x, pullPos.current.y, BIRD_CONFIG[currentBirdType.current].radius, currentBirdType.current);
+        const perchedRadius = Math.round(BIRD_CONFIG[currentBirdType.current].radius * Math.max(0.72, Math.min(1.0, canvas.width / 1100)));
+        drawBird(ctx, pullPos.current.x, pullPos.current.y, perchedRadius, currentBirdType.current);
       }
 
       if (flyingBirds.current.length === 0) {
@@ -1377,7 +1418,8 @@ const AngryBirdsSlingshot: React.FC = () => {
     const dToAnchor = Math.hypot(x - anchorPos.current.x, y - anchorPos.current.y);
     const dToPull = Math.hypot(x - pullPos.current.x, y - pullPos.current.y);
 
-    if (dToAnchor < 110 || dToPull < 110) {
+    const grabRadius = canvas.width < 600 ? 90 : 110;
+    if (dToAnchor < grabRadius || dToPull < grabRadius) {
       isTouchDragging.current = true;
       isPinching.current = true;
       try {
@@ -1400,17 +1442,18 @@ const AngryBirdsSlingshot: React.FC = () => {
     const dragDy = pullPos.current.y - anchorPos.current.y;
     const dragDist = Math.hypot(dragDx, dragDy);
 
-    if (dragDist > MAX_DRAG) {
+    const currentMaxDrag = Math.min(MAX_DRAG, Math.max(65, Math.round(canvas.width * 0.24)));
+    if (dragDist > currentMaxDrag) {
       const angle = Math.atan2(dragDy, dragDx);
-      pullPos.current.x = anchorPos.current.x + Math.cos(angle) * MAX_DRAG;
-      pullPos.current.y = anchorPos.current.y + Math.sin(angle) * MAX_DRAG;
+      pullPos.current.x = anchorPos.current.x + Math.cos(angle) * currentMaxDrag;
+      pullPos.current.y = anchorPos.current.y + Math.sin(angle) * currentMaxDrag;
     }
 
-    const pPct = Math.round(Math.min(100, (dragDist / MAX_DRAG) * 100));
+    const pPct = Math.round(Math.min(100, (dragDist / currentMaxDrag) * 100));
     setPullPowerPct(pPct);
 
     if (dragDist > 20) {
-      sound.playStretch(dragDist / MAX_DRAG);
+      sound.playStretch(dragDist / currentMaxDrag);
     }
   };
 
@@ -1427,10 +1470,14 @@ const AngryBirdsSlingshot: React.FC = () => {
     const dy = anchorPos.current.y - pullPos.current.y;
     const stretchDist = Math.hypot(dx, dy);
 
-    if (stretchDist >= MIN_FIRE_DRAG) {
+    const currentMaxDrag = Math.min(MAX_DRAG, Math.max(65, Math.round((canvasRef.current?.width || 800) * 0.24)));
+    const currentMinFire = Math.min(MIN_FIRE_DRAG, Math.round(currentMaxDrag * 0.25));
+
+    if (stretchDist >= currentMinFire) {
       const power = stretchDist * 0.165;
       const angle = Math.atan2(dy, dx);
       const birdType = currentBirdType.current;
+      const birdRadius = Math.round(BIRD_CONFIG[birdType].radius * Math.max(0.72, Math.min(1.0, (canvasRef.current?.width || 1100) / 1100)));
 
       sound.playBirdChirp(birdType);
       hasShotFired.current = true;
@@ -1440,7 +1487,7 @@ const AngryBirdsSlingshot: React.FC = () => {
         y: anchorPos.current.y,
         vx: Math.cos(angle) * power,
         vy: Math.sin(angle) * power,
-        radius: BIRD_CONFIG[birdType].radius,
+        radius: birdRadius,
         type: birdType,
         active: true,
         startTime: performance.now()
@@ -1565,7 +1612,7 @@ const AngryBirdsSlingshot: React.FC = () => {
             className="absolute z-40 pointer-events-none flex flex-col items-center gap-1"
             style={{ 
               left: `${canvasRef.current ? canvasRef.current.width - anchorPos.current.x : 350}px`, 
-              bottom: '260px', 
+              bottom: `${canvasRef.current ? Math.round(canvasRef.current.height - anchorPos.current.y + 45) : 220}px`, 
               transform: 'translateX(-50%)' 
             }}
           >
@@ -1583,9 +1630,9 @@ const AngryBirdsSlingshot: React.FC = () => {
         )}
 
         {/* COMPACT BOTTOM-LEFT HUD: BIRD ROSTER ARSENAL */}
-        <div className="absolute bottom-3 left-6 z-40">
-          <div className="bg-[#1e1e1e]/85 backdrop-blur-md px-3.5 py-1.5 rounded-full border border-[#444746]/70 shadow-lg flex items-center gap-1.5">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400 pl-1 pr-1">Birds:</span>
+        <div className="absolute bottom-2 left-2 sm:bottom-3 sm:left-6 z-40 max-w-[calc(100vw-16px)] overflow-x-auto">
+          <div className="bg-[#1e1e1e]/85 backdrop-blur-md px-2.5 py-1 sm:px-3.5 sm:py-1.5 rounded-full border border-[#444746]/70 shadow-lg flex items-center gap-1 sm:gap-1.5">
+            <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-gray-400 pl-1 pr-0.5">Birds:</span>
             {(['red', 'speed', 'bomb', 'split', 'terence'] as BirdType[]).map(type => {
               const isSel = selectedBird === type;
               const cfg = BIRD_CONFIG[type];
@@ -1593,15 +1640,15 @@ const AngryBirdsSlingshot: React.FC = () => {
                 <button
                   key={type}
                   onClick={() => setSelectedBird(type)}
-                  className={`px-2.5 py-1 rounded-full flex items-center gap-1 font-bold text-[11px] transition-all ${
+                  className={`px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full flex items-center gap-1 font-bold text-[10px] sm:text-[11px] transition-all ${
                     isSel 
                       ? 'bg-white text-black shadow-md scale-105' 
                       : 'bg-[#2a2a2a]/90 text-[#c4c7c5] hover:bg-[#383838] hover:text-white'
                   }`}
                   title={`${cfg.label}: ${cfg.desc}`}
                 >
-                  <span className="text-xs">{cfg.icon}</span>
-                  <span className="hidden xl:inline">{cfg.label.split(' ')[0]}</span>
+                  <span className="text-xs sm:text-sm">{cfg.icon}</span>
+                  <span className="hidden md:inline">{cfg.label.split(' ')[0]}</span>
                 </button>
               );
             })}
@@ -1724,19 +1771,19 @@ const AngryBirdsSlingshot: React.FC = () => {
         )}
         {/* TOP-RIGHT FLOATING TACTICAL AI ADVICE */}
         {aiHint && (
-          <div className="absolute top-6 right-6 z-40 max-w-xs xl:max-w-sm">
-            <div className="bg-[#1e1e1e]/90 backdrop-blur-md px-4 py-2.5 rounded-2xl border border-[#fbc02d]/70 shadow-2xl flex items-start gap-2.5">
-              <div className="bg-[#fbc02d]/20 p-1.5 rounded-xl shrink-0 mt-0.5">
-                <BrainCircuit className="w-4 h-4 text-[#fbc02d]" />
+          <div className="absolute top-2 right-2 sm:top-6 sm:right-6 z-40 max-w-[170px] xs:max-w-[210px] sm:max-w-xs xl:max-w-sm pointer-events-auto">
+            <div className="bg-[#1e1e1e]/90 backdrop-blur-md px-2.5 py-1.5 sm:px-4 sm:py-2.5 rounded-xl sm:rounded-2xl border border-[#fbc02d]/70 shadow-2xl flex items-start gap-1.5 sm:gap-2.5">
+              <div className="bg-[#fbc02d]/20 p-1 sm:p-1.5 rounded-lg sm:rounded-xl shrink-0 mt-0.5">
+                <BrainCircuit className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#fbc02d]" />
               </div>
-              <div className="flex flex-col">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#fbc02d]">Gemini Tactical AI</span>
-                  {isAiThinking && <Loader2 className="w-3 h-3 animate-spin text-[#fbc02d]" />}
+              <div className="flex flex-col overflow-hidden">
+                <div className="flex items-center gap-1 sm:gap-1.5">
+                  <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-[#fbc02d] truncate">Gemini AI</span>
+                  {isAiThinking && <Loader2 className="w-2.5 h-2.5 sm:w-3 sm:h-3 animate-spin text-[#fbc02d]" />}
                 </div>
-                <p className="text-xs text-white font-medium leading-tight mt-0.5">{aiHint}</p>
+                <p className="text-[10px] sm:text-xs text-white font-medium leading-tight mt-0.5 line-clamp-2 sm:line-clamp-none">{aiHint}</p>
                 {aiRationale && (
-                  <p className="text-[10px] text-gray-400 italic mt-0.5">{aiRationale}</p>
+                  <p className="text-[9px] sm:text-[10px] text-gray-400 italic mt-0.5 hidden sm:block">{aiRationale}</p>
                 )}
               </div>
             </div>
