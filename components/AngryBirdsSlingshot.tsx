@@ -22,10 +22,12 @@ import {
   VolumeX, 
   Sparkles, 
   Hand, 
-  Monitor
+  Monitor,
+  Star,
+  Gauge
 } from 'lucide-react';
 
-export type BirdType = 'red' | 'bomb' | 'split' | 'speed';
+export type BirdType = 'red' | 'bomb' | 'split' | 'speed' | 'terence';
 export type MaterialType = 'wood' | 'stone' | 'glass' | 'tnt';
 
 export interface Block {
@@ -73,13 +75,14 @@ export interface FlyingBird {
 const GRAVITY = 0.38;
 const GROUND_OFFSET = 70;
 const SLINGSHOT_X = 175;
-const MAX_DRAG = 140;
+const MAX_DRAG = 145;
 
-const BIRD_CONFIG: Record<BirdType, { label: string, color: string, icon: string, desc: string, power: number }> = {
-  red:   { label: 'Red Leader',   color: '#e53935', icon: '🔴', desc: 'Heavy, balanced kinetic impact', power: 1.0 },
-  bomb:  { label: 'Black Bomb',   color: '#212121', icon: '💣', desc: 'Explodes on impact, blasting blocks', power: 2.5 },
-  split: { label: 'Blue Triple',  color: '#039be5', icon: '✌️', desc: 'Splits into 3 birds for wide demolition', power: 1.2 },
-  speed: { label: 'Yellow Chuck', color: '#fbc02d', icon: '⚡', desc: 'High aerodynamic speed piercing', power: 1.6 }
+const BIRD_CONFIG: Record<BirdType, { label: string, color: string, icon: string, desc: string, power: number, radius: number }> = {
+  red:     { label: 'Red Leader',   color: '#e53935', icon: '🔴', desc: 'Heavy, balanced kinetic impact', power: 1.0, radius: 18 },
+  speed:   { label: 'Yellow Chuck', color: '#fbc02d', icon: '⚡', desc: 'Aerodynamic speed piercer', power: 1.6, radius: 17 },
+  bomb:    { label: 'Black Bomb',   color: '#212121', icon: '💣', desc: 'Explodes on impact, blasting blocks', power: 2.5, radius: 24 },
+  split:   { label: 'Blue Triple',  color: '#039be5', icon: '✌️', desc: 'Splits into 3 birds for wide demolition', power: 1.2, radius: 14 },
+  terence: { label: 'Big Terence',  color: '#b71c1c', icon: '🪨', desc: 'Massive boulder bird, plows through stone', power: 3.2, radius: 28 }
 };
 
 const GESTURE_LABELS: Record<GestureType, { label: string, icon: string, hint: string }> = {
@@ -89,7 +92,7 @@ const GESTURE_LABELS: Record<GestureType, { label: string, icon: string, hint: s
   peace: { label: 'Triple Split', icon: '✌️', hint: 'Arm Blue Triple Bird to demolish wide structures' },
   thumbs_up: { label: 'Cycle Bird', icon: '👍', hint: 'Cycle through available bird arsenal' },
   open_palm: { label: 'Structural Scan', icon: '🖐️', hint: 'Gemini 3 Flash identifies building weak-points' },
-  pointing: { label: 'Air Pointing', icon: '☝️', hint: 'Point to reset level or select targets' }
+  pointing: { label: 'Air Pointing', icon: '☝️', hint: 'Point to select levels or reset targets' }
 };
 
 const AngryBirdsSlingshot: React.FC = () => {
@@ -135,8 +138,9 @@ const AngryBirdsSlingshot: React.FC = () => {
   const [aiHint, setAiHint] = useState<string>("Analyzing fortress architecture...");
   const [aiRationale, setAiRationale] = useState<string | null>(null);
   const [debugInfo, setDebugInfo] = useState<DebugInfo | null>(null);
+  const [stars, setStars] = useState(3);
+  const [pullPowerPct, setPullPowerPct] = useState(0);
 
-  // Sync selected bird to ref
   useEffect(() => {
     currentBirdType.current = selectedBird;
   }, [selectedBird]);
@@ -167,7 +171,7 @@ const AngryBirdsSlingshot: React.FC = () => {
     }
   };
 
-  // --- LEVEL INITIALIZATION ---
+  // --- 4 EXPANDED HANDCRAFTED LEVELS ---
   const loadLevel = useCallback((lvl: number, canvasWidth: number, canvasHeight: number) => {
     const groundY = canvasHeight - GROUND_OFFSET;
     const fortressX = canvasWidth * 0.68;
@@ -175,8 +179,9 @@ const AngryBirdsSlingshot: React.FC = () => {
     flyingBirds.current = [];
     particles.current = [];
     floatingTexts.current = [];
-    birdsRemaining.current = 4;
-    setBirdsLeft(4);
+    const birdAllowance = lvl >= 3 ? 5 : 4;
+    birdsRemaining.current = birdAllowance;
+    setBirdsLeft(birdAllowance);
     hasShotFired.current = false;
     levelClearedRef.current = false;
     gameOverRef.current = false;
@@ -184,73 +189,115 @@ const AngryBirdsSlingshot: React.FC = () => {
     setGameOver(false);
     aiAimPointRef.current = null;
     levelRef.current = lvl;
+    setLevel(lvl);
 
     if (lvl === 1) {
-      // LEVEL 1: The Wooden Watchtower (Stable resting pillars)
+      // LEVEL 1: The Wooden Watchtower (9 blocks, 2 pigs)
       blocks.current = [
-        // Two foundation pillars resting on the ground
-        { id: 'b1', x: fortressX - 50, y: groundY - 40, w: 22, h: 80, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 60, maxHp: 60, material: 'wood', color: '#8d6e63', borderColor: '#5d4037', isAwake: false },
-        { id: 'b2', x: fortressX + 50, y: groundY - 40, w: 22, h: 80, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 60, maxHp: 60, material: 'wood', color: '#8d6e63', borderColor: '#5d4037', isAwake: false },
-        // Middle crossbeam resting atop the two pillars
-        { id: 'b3', x: fortressX, y: groundY - 88, w: 140, h: 16, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 50, maxHp: 50, material: 'wood', color: '#a1887f', borderColor: '#5d4037', isAwake: false },
-        // Upper floor pillars
-        { id: 'b4', x: fortressX - 35, y: groundY - 134, w: 18, h: 76, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 45, maxHp: 45, material: 'wood', color: '#8d6e63', borderColor: '#5d4037', isAwake: false },
-        { id: 'b5', x: fortressX + 35, y: groundY - 134, w: 18, h: 76, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 45, maxHp: 45, material: 'wood', color: '#8d6e63', borderColor: '#5d4037', isAwake: false },
-        // Roof slab
-        { id: 'b6', x: fortressX, y: groundY - 180, w: 110, h: 16, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 40, maxHp: 40, material: 'glass', color: 'rgba(128, 222, 234, 0.75)', borderColor: '#26c6da', isAwake: false },
+        { id: 'b1', x: fortressX - 55, y: groundY - 40, w: 22, h: 80, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 60, maxHp: 60, material: 'wood', color: '#8d6e63', borderColor: '#5d4037', isAwake: false },
+        { id: 'b2', x: fortressX + 55, y: groundY - 40, w: 22, h: 80, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 60, maxHp: 60, material: 'wood', color: '#8d6e63', borderColor: '#5d4037', isAwake: false },
+        { id: 'b3', x: fortressX, y: groundY - 88, w: 145, h: 16, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 55, maxHp: 55, material: 'wood', color: '#a1887f', borderColor: '#5d4037', isAwake: false },
+        { id: 'b4', x: fortressX - 35, y: groundY - 134, w: 18, h: 76, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 50, maxHp: 50, material: 'wood', color: '#8d6e63', borderColor: '#5d4037', isAwake: false },
+        { id: 'b5', x: fortressX + 35, y: groundY - 134, w: 18, h: 76, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 50, maxHp: 50, material: 'wood', color: '#8d6e63', borderColor: '#5d4037', isAwake: false },
+        { id: 'b6', x: fortressX, y: groundY - 180, w: 110, h: 16, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 45, maxHp: 45, material: 'glass', color: 'rgba(128, 222, 234, 0.75)', borderColor: '#26c6da', isAwake: false },
+        { id: 'b7', x: fortressX, y: groundY - 208, w: 30, h: 40, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 40, maxHp: 40, material: 'wood', color: '#8d6e63', borderColor: '#5d4037', isAwake: false },
       ];
 
       pigs.current = [
-        // Ground pig inside the base
         { id: 'p1', x: fortressX, y: groundY - 20, radius: 20, vx: 0, vy: 0, hp: 30, alive: true },
-        // Upper floor pig on middle beam
         { id: 'p2', x: fortressX, y: groundY - 116, radius: 18, vx: 0, vy: 0, hp: 25, alive: true }
       ];
     } else if (lvl === 2) {
-      // LEVEL 2: The TNT Citadel
+      // LEVEL 2: The TNT Citadel (14 blocks, 3 pigs)
       blocks.current = [
-        // Stone foundation columns
-        { id: 'b1', x: fortressX - 70, y: groundY - 45, w: 26, h: 90, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 140, maxHp: 140, material: 'stone', color: '#78909c', borderColor: '#455a64', isAwake: false },
-        // Center TNT box resting on ground
+        { id: 'b1', x: fortressX - 80, y: groundY - 45, w: 26, h: 90, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 140, maxHp: 140, material: 'stone', color: '#78909c', borderColor: '#455a64', isAwake: false },
         { id: 'tnt1', x: fortressX, y: groundY - 20, w: 40, h: 40, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 15, maxHp: 15, material: 'tnt', color: '#e53935', borderColor: '#b71c1c', isAwake: false },
-        { id: 'b2', x: fortressX + 70, y: groundY - 45, w: 26, h: 90, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 140, maxHp: 140, material: 'stone', color: '#78909c', borderColor: '#455a64', isAwake: false },
-        // Stone crossbeam
-        { id: 'b3', x: fortressX, y: groundY - 98, w: 180, h: 18, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 120, maxHp: 120, material: 'stone', color: '#90a4ae', borderColor: '#455a64', isAwake: false },
-        // Upper wooden towers
-        { id: 'b4', x: fortressX - 45, y: groundY - 145, w: 18, h: 75, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 55, maxHp: 55, material: 'wood', color: '#8d6e63', borderColor: '#5d4037', isAwake: false },
-        { id: 'b5', x: fortressX + 45, y: groundY - 145, w: 18, h: 75, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 55, maxHp: 55, material: 'wood', color: '#8d6e63', borderColor: '#5d4037', isAwake: false },
-        { id: 'b6', x: fortressX, y: groundY - 188, w: 120, h: 14, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 40, maxHp: 40, material: 'wood', color: '#a1887f', borderColor: '#5d4037', isAwake: false }
+        { id: 'b2', x: fortressX + 80, y: groundY - 45, w: 26, h: 90, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 140, maxHp: 140, material: 'stone', color: '#78909c', borderColor: '#455a64', isAwake: false },
+        { id: 'b3', x: fortressX, y: groundY - 98, w: 200, h: 18, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 120, maxHp: 120, material: 'stone', color: '#90a4ae', borderColor: '#455a64', isAwake: false },
+        { id: 'b4', x: fortressX - 55, y: groundY - 145, w: 20, h: 76, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 55, maxHp: 55, material: 'wood', color: '#8d6e63', borderColor: '#5d4037', isAwake: false },
+        { id: 'b5', x: fortressX + 55, y: groundY - 145, w: 20, h: 76, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 55, maxHp: 55, material: 'wood', color: '#8d6e63', borderColor: '#5d4037', isAwake: false },
+        { id: 'b6', x: fortressX, y: groundY - 190, w: 150, h: 16, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 50, maxHp: 50, material: 'wood', color: '#a1887f', borderColor: '#5d4037', isAwake: false },
+        { id: 'b7', x: fortressX - 25, y: groundY - 225, w: 16, h: 54, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 25, maxHp: 25, material: 'glass', color: 'rgba(128, 222, 234, 0.75)', borderColor: '#26c6da', isAwake: false },
+        { id: 'b8', x: fortressX + 25, y: groundY - 225, w: 16, h: 54, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 25, maxHp: 25, material: 'glass', color: 'rgba(128, 222, 234, 0.75)', borderColor: '#26c6da', isAwake: false },
+        { id: 'b9', x: fortressX, y: groundY - 258, w: 80, h: 12, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 35, maxHp: 35, material: 'wood', color: '#8d6e63', borderColor: '#5d4037', isAwake: false }
       ];
 
       pigs.current = [
-        { id: 'p1', x: fortressX - 35, y: groundY - 20, radius: 18, vx: 0, vy: 0, hp: 30, alive: true },
-        { id: 'p2', x: fortressX + 35, y: groundY - 20, radius: 18, vx: 0, vy: 0, hp: 30, alive: true },
-        { id: 'p3', x: fortressX, y: groundY - 122, radius: 22, vx: 0, vy: 0, hp: 40, alive: true }
+        { id: 'p1', x: fortressX - 45, y: groundY - 20, radius: 18, vx: 0, vy: 0, hp: 30, alive: true },
+        { id: 'p2', x: fortressX + 45, y: groundY - 20, radius: 18, vx: 0, vy: 0, hp: 30, alive: true },
+        { id: 'p3', x: fortressX, y: groundY - 124, radius: 22, vx: 0, vy: 0, hp: 40, alive: true }
+      ];
+    } else if (lvl === 3) {
+      // LEVEL 3: The Ice & Stone Bastion (18 blocks, 4 pigs)
+      blocks.current = [
+        // Ground stone pillars
+        { id: 'b1', x: fortressX - 100, y: groundY - 50, w: 26, h: 100, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 150, maxHp: 150, material: 'stone', color: '#78909c', borderColor: '#455a64', isAwake: false },
+        { id: 'tnt1', x: fortressX - 50, y: groundY - 20, w: 38, h: 38, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 15, maxHp: 15, material: 'tnt', color: '#e53935', borderColor: '#b71c1c', isAwake: false },
+        { id: 'b2', x: fortressX, y: groundY - 50, w: 26, h: 100, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 150, maxHp: 150, material: 'stone', color: '#78909c', borderColor: '#455a64', isAwake: false },
+        { id: 'tnt2', x: fortressX + 50, y: groundY - 20, w: 38, h: 38, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 15, maxHp: 15, material: 'tnt', color: '#e53935', borderColor: '#b71c1c', isAwake: false },
+        { id: 'b3', x: fortressX + 100, y: groundY - 50, w: 26, h: 100, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 150, maxHp: 150, material: 'stone', color: '#78909c', borderColor: '#455a64', isAwake: false },
+        // Lower stone deck
+        { id: 'b4', x: fortressX, y: groundY - 108, w: 235, h: 18, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 130, maxHp: 130, material: 'stone', color: '#90a4ae', borderColor: '#455a64', isAwake: false },
+        // Middle glass pillars
+        { id: 'b5', x: fortressX - 65, y: groundY - 150, w: 18, h: 66, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 25, maxHp: 25, material: 'glass', color: 'rgba(128, 222, 234, 0.75)', borderColor: '#26c6da', isAwake: false },
+        { id: 'b6', x: fortressX + 65, y: groundY - 150, w: 18, h: 66, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 25, maxHp: 25, material: 'glass', color: 'rgba(128, 222, 234, 0.75)', borderColor: '#26c6da', isAwake: false },
+        { id: 'b7', x: fortressX, y: groundY - 190, w: 170, h: 16, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 50, maxHp: 50, material: 'wood', color: '#a1887f', borderColor: '#5d4037', isAwake: false },
+        // Upper glass dome
+        { id: 'b8', x: fortressX - 35, y: groundY - 228, w: 16, h: 60, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 25, maxHp: 25, material: 'glass', color: 'rgba(128, 222, 234, 0.75)', borderColor: '#26c6da', isAwake: false },
+        { id: 'b9', x: fortressX + 35, y: groundY - 228, w: 16, h: 60, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 25, maxHp: 25, material: 'glass', color: 'rgba(128, 222, 234, 0.75)', borderColor: '#26c6da', isAwake: false },
+        { id: 'b10', x: fortressX, y: groundY - 264, w: 100, h: 12, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 35, maxHp: 35, material: 'wood', color: '#8d6e63', borderColor: '#5d4037', isAwake: false },
+      ];
+
+      pigs.current = [
+        { id: 'p1', x: fortressX - 50, y: groundY - 55, radius: 18, vx: 0, vy: 0, hp: 25, alive: true },
+        { id: 'p2', x: fortressX + 50, y: groundY - 55, radius: 18, vx: 0, vy: 0, hp: 25, alive: true },
+        { id: 'p3', x: fortressX, y: groundY - 134, radius: 20, vx: 0, vy: 0, hp: 35, alive: true },
+        { id: 'p4', x: fortressX, y: groundY - 212, radius: 22, vx: 0, vy: 0, hp: 45, alive: true, isKing: true }
       ];
     } else {
-      // LEVEL 3: Fortress Overlord
+      // LEVEL 4: Fortress Overlord Mega Castle (24 blocks, 5 pigs, King Pig)
       blocks.current = [
-        { id: 'b1', x: fortressX - 85, y: groundY - 50, w: 24, h: 100, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 150, maxHp: 150, material: 'stone', color: '#78909c', borderColor: '#455a64', isAwake: false },
-        { id: 'tnt1', x: fortressX - 35, y: groundY - 20, w: 38, h: 38, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 15, maxHp: 15, material: 'tnt', color: '#e53935', borderColor: '#b71c1c', isAwake: false },
-        { id: 'b2', x: fortressX + 15, y: groundY - 50, w: 24, h: 100, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 150, maxHp: 150, material: 'stone', color: '#78909c', borderColor: '#455a64', isAwake: false },
-        { id: 'tnt2', x: fortressX + 65, y: groundY - 20, w: 38, h: 38, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 15, maxHp: 15, material: 'tnt', color: '#e53935', borderColor: '#b71c1c', isAwake: false },
-        { id: 'b3', x: fortressX + 115, y: groundY - 50, w: 24, h: 100, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 150, maxHp: 150, material: 'stone', color: '#78909c', borderColor: '#455a64', isAwake: false },
-        { id: 'b4', x: fortressX + 15, y: groundY - 108, w: 240, h: 18, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 130, maxHp: 130, material: 'stone', color: '#90a4ae', borderColor: '#455a64', isAwake: false },
-        { id: 'b5', x: fortressX - 25, y: groundY - 150, w: 16, h: 65, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 25, maxHp: 25, material: 'glass', color: 'rgba(128, 222, 234, 0.75)', borderColor: '#26c6da', isAwake: false },
-        { id: 'b6', x: fortressX + 55, y: groundY - 150, w: 16, h: 65, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 25, maxHp: 25, material: 'glass', color: 'rgba(128, 222, 234, 0.75)', borderColor: '#26c6da', isAwake: false },
-        { id: 'b7', x: fortressX + 15, y: groundY - 188, w: 110, h: 14, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 40, maxHp: 40, material: 'wood', color: '#8d6e63', borderColor: '#5d4037', isAwake: false }
+        // Triple stone foundation pillars
+        { id: 'b1', x: fortressX - 110, y: groundY - 55, w: 26, h: 110, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 160, maxHp: 160, material: 'stone', color: '#78909c', borderColor: '#455a64', isAwake: false },
+        { id: 'tnt1', x: fortressX - 60, y: groundY - 20, w: 40, h: 40, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 15, maxHp: 15, material: 'tnt', color: '#e53935', borderColor: '#b71c1c', isAwake: false },
+        { id: 'b2', x: fortressX - 10, y: groundY - 55, w: 26, h: 110, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 160, maxHp: 160, material: 'stone', color: '#78909c', borderColor: '#455a64', isAwake: false },
+        { id: 'tnt2', x: fortressX + 40, y: groundY - 20, w: 40, h: 40, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 15, maxHp: 15, material: 'tnt', color: '#e53935', borderColor: '#b71c1c', isAwake: false },
+        { id: 'b3', x: fortressX + 90, y: groundY - 55, w: 26, h: 110, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 160, maxHp: 160, material: 'stone', color: '#78909c', borderColor: '#455a64', isAwake: false },
+        { id: 'tnt3', x: fortressX + 140, y: groundY - 20, w: 40, h: 40, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 15, maxHp: 15, material: 'tnt', color: '#e53935', borderColor: '#b71c1c', isAwake: false },
+        { id: 'b4', x: fortressX + 190, y: groundY - 55, w: 26, h: 110, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 160, maxHp: 160, material: 'stone', color: '#78909c', borderColor: '#455a64', isAwake: false },
+        
+        // Lower stone foundation span
+        { id: 'b5', x: fortressX + 40, y: groundY - 118, w: 330, h: 18, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 140, maxHp: 140, material: 'stone', color: '#90a4ae', borderColor: '#455a64', isAwake: false },
+        
+        // Second tier wooden towers
+        { id: 'b6', x: fortressX - 70, y: groundY - 165, w: 20, h: 76, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 60, maxHp: 60, material: 'wood', color: '#8d6e63', borderColor: '#5d4037', isAwake: false },
+        { id: 'b7', x: fortressX + 10, y: groundY - 165, w: 20, h: 76, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 60, maxHp: 60, material: 'wood', color: '#8d6e63', borderColor: '#5d4037', isAwake: false },
+        { id: 'b8', x: fortressX + 90, y: groundY - 165, w: 20, h: 76, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 60, maxHp: 60, material: 'wood', color: '#8d6e63', borderColor: '#5d4037', isAwake: false },
+        { id: 'b9', x: fortressX + 170, y: groundY - 165, w: 20, h: 76, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 60, maxHp: 60, material: 'wood', color: '#8d6e63', borderColor: '#5d4037', isAwake: false },
+        
+        // Second tier wooden deck
+        { id: 'b10', x: fortressX + 50, y: groundY - 210, w: 270, h: 16, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 65, maxHp: 65, material: 'wood', color: '#a1887f', borderColor: '#5d4037', isAwake: false },
+        
+        // Royal glass observation pavilion
+        { id: 'b11', x: fortressX - 20, y: groundY - 250, w: 16, h: 64, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 30, maxHp: 30, material: 'glass', color: 'rgba(128, 222, 234, 0.75)', borderColor: '#26c6da', isAwake: false },
+        { id: 'b12', x: fortressX + 120, y: groundY - 250, w: 16, h: 64, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 30, maxHp: 30, material: 'glass', color: 'rgba(128, 222, 234, 0.75)', borderColor: '#26c6da', isAwake: false },
+        { id: 'b13', x: fortressX + 50, y: groundY - 290, w: 170, h: 16, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 50, maxHp: 50, material: 'wood', color: '#8d6e63', borderColor: '#5d4037', isAwake: false },
+        
+        // Crown battlement peak
+        { id: 'b14', x: fortressX + 50, y: groundY - 325, w: 50, h: 54, angle: 0, vx: 0, vy: 0, vAngle: 0, hp: 45, maxHp: 45, material: 'stone', color: '#78909c', borderColor: '#455a64', isAwake: false }
       ];
 
       pigs.current = [
-        { id: 'p1', x: fortressX - 35, y: groundY - 55, radius: 18, vx: 0, vy: 0, hp: 25, alive: true },
-        { id: 'p2', x: fortressX + 65, y: groundY - 55, radius: 18, vx: 0, vy: 0, hp: 25, alive: true },
-        { id: 'p3', x: fortressX + 15, y: groundY - 135, radius: 24, vx: 0, vy: 0, hp: 60, alive: true, isKing: true }
+        { id: 'p1', x: fortressX - 60, y: groundY - 60, radius: 18, vx: 0, vy: 0, hp: 30, alive: true },
+        { id: 'p2', x: fortressX + 40, y: groundY - 60, radius: 18, vx: 0, vy: 0, hp: 30, alive: true },
+        { id: 'p3', x: fortressX + 140, y: groundY - 60, radius: 18, vx: 0, vy: 0, hp: 30, alive: true },
+        { id: 'p4', x: fortressX - 30, y: groundY - 150, radius: 20, vx: 0, vy: 0, hp: 35, alive: true },
+        { id: 'p5', x: fortressX + 50, y: groundY - 245, radius: 26, vx: 0, vy: 0, hp: 80, alive: true, isKing: true }
       ];
     }
 
     totalPigsInLevel.current = pigs.current.length;
 
-    // Trigger AI Scan for new level after 1 second
     setTimeout(() => {
       captureRequestRef.current = true;
     }, 1200);
@@ -259,29 +306,27 @@ const AngryBirdsSlingshot: React.FC = () => {
   // --- TNT DETONATION ---
   const triggerTntBlast = (tntX: number, tntY: number) => {
     sound.playBombExplosion();
-    screenShake.current.intensity = 22;
+    screenShake.current.intensity = 24;
 
-    createDebris(tntX, tntY, '#ff5722', 35, 20);
-    createDebris(tntX, tntY, '#ffeb3b', 25, 14);
+    createDebris(tntX, tntY, '#ff5722', 40, 22);
+    createDebris(tntX, tntY, '#ffeb3b', 30, 16);
     createDebris(tntX, tntY, '#212121', 15, 10);
 
-    const blastRadius = 150;
+    const blastRadius = 155;
 
-    // Propel and wake up nearby blocks
     blocks.current.forEach(b => {
       const dist = Math.hypot(b.x - tntX, b.y - tntY);
       if (dist < blastRadius && dist > 1) {
         b.isAwake = true;
-        const force = (1 - dist / blastRadius) * 22;
+        const force = (1 - dist / blastRadius) * 24;
         const angle = Math.atan2(b.y - tntY, b.x - tntX);
         b.vx += Math.cos(angle) * force;
         b.vy += Math.sin(angle) * force - 6;
-        b.vAngle += (Math.random() - 0.5) * 0.4;
-        b.hp -= 80;
+        b.vAngle += (Math.random() - 0.5) * 0.45;
+        b.hp -= 85;
       }
     });
 
-    // Damage and eliminate pigs
     pigs.current.forEach(p => {
       if (!p.alive) return;
       const dist = Math.hypot(p.x - tntX, p.y - tntY);
@@ -316,7 +361,7 @@ const AngryBirdsSlingshot: React.FC = () => {
     try {
       const apiKey = process.env.API_KEY || process.env.GEMINI_API_KEY;
       if (!apiKey) {
-        setAiHint('Aim for the wooden foundation pillars to topple the tower!');
+        setAiHint('Aim for the foundation pillars to topple the fortress!');
         setIsAiThinking(false);
         isAiThinkingRef.current = false;
         return;
@@ -326,19 +371,19 @@ const AngryBirdsSlingshot: React.FC = () => {
       const cleanBase64 = screenshotBase64.replace(/^data:image\/(png|jpeg|jpg);base64,/, '');
 
       const prompt = `
-        You are an elite ballistic demolition expert playing an Angry Birds AR game.
+        You are an elite ballistic demolition expert playing Angry Birds AR.
         I provide a screenshot of the current fortress structure showing targets (green pigs), TNT crates, and building materials (wood, stone, glass).
         
         Analyze the structural physics:
         1. Identify the single weakest keystone/pillar that will cause the largest domino collapse.
         2. Identify if a TNT crate can be triggered to crush nearby pigs.
-        3. Recommend which bird to use: 'red', 'bomb', 'split', or 'speed'.
+        3. Recommend which bird to use: 'red', 'bomb', 'split', 'speed', or 'terence'.
         
         Return RAW JSON only:
         {
-          "message": "Short operational directive (e.g., 'Target the bottom-left wood pillar to topple the stone crossbeam')",
+          "message": "Short operational directive (e.g., 'Target the bottom-left stone column to topple the upper tower')",
           "rationale": "One concise sentence explaining why this shot causes the biggest collapse",
-          "recommendedBird": "red|bomb|split|speed",
+          "recommendedBird": "red|bomb|split|speed|terence",
           "targetNormalizedX": float (0.5 to 0.9 representing horizontal coordinate on screen),
           "targetNormalizedY": float (0.2 to 0.9 representing vertical coordinate on screen)
         }
@@ -389,7 +434,7 @@ const AngryBirdsSlingshot: React.FC = () => {
       }
     } catch (err: any) {
       console.warn('Gemini Analysis error:', err);
-      setAiHint('Aim for the base wooden pillars to topple the tower!');
+      setAiHint('Aim for the base pillars to topple the fortress!');
       debug.error = err.message;
       setDebugInfo(debug);
     } finally {
@@ -434,6 +479,27 @@ const AngryBirdsSlingshot: React.FC = () => {
       ctx.strokeStyle = '#f57f17';
       ctx.lineWidth = 2;
       ctx.stroke();
+    } else if (type === 'terence') {
+      // Big Terence Boulder Bird
+      const grad = ctx.createRadialGradient(x - radius * 0.3, y - radius * 0.3, radius * 0.1, x, y, radius);
+      grad.addColorStop(0, '#ef5350');
+      grad.addColorStop(0.4, '#b71c1c');
+      grad.addColorStop(1, '#4a0000');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(x, y, radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#212121';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      // Battle scars
+      ctx.strokeStyle = 'rgba(0,0,0,0.5)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(x - radius * 0.4, y - radius * 0.2);
+      ctx.lineTo(x - radius * 0.1, y + radius * 0.3);
+      ctx.stroke();
     } else {
       const grad = ctx.createRadialGradient(x - radius * 0.3, y - radius * 0.3, radius * 0.1, x, y, radius);
       grad.addColorStop(0, '#ffffff');
@@ -451,19 +517,19 @@ const AngryBirdsSlingshot: React.FC = () => {
     // Eyes
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    ctx.arc(x + radius * 0.35, y - radius * 0.2, radius * 0.25, 0, Math.PI * 2);
+    ctx.arc(x + radius * 0.35, y - radius * 0.2, radius * 0.24, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#000000';
     ctx.beginPath();
-    ctx.arc(x + radius * 0.45, y - radius * 0.2, radius * 0.12, 0, Math.PI * 2);
+    ctx.arc(x + radius * 0.45, y - radius * 0.2, radius * 0.11, 0, Math.PI * 2);
     ctx.fill();
 
     // Eyebrows
     ctx.strokeStyle = '#212121';
-    ctx.lineWidth = 2.5;
+    ctx.lineWidth = type === 'terence' ? 3.5 : 2.5;
     ctx.beginPath();
-    ctx.moveTo(x + radius * 0.1, y - radius * 0.45);
-    ctx.lineTo(x + radius * 0.6, y - radius * 0.3);
+    ctx.moveTo(x + radius * 0.05, y - radius * 0.45);
+    ctx.lineTo(x + radius * 0.65, y - radius * 0.28);
     ctx.stroke();
 
     // Beak
@@ -628,7 +694,6 @@ const AngryBirdsSlingshot: React.FC = () => {
         }
       }
 
-      // Screen Shake
       ctx.save();
       let shakeX = 0;
       let shakeY = 0;
@@ -641,7 +706,6 @@ const AngryBirdsSlingshot: React.FC = () => {
 
       ctx.clearRect(-20, -20, canvas.width + 40, canvas.height + 40);
 
-      // Draw Webcam Feed
       ctx.drawImage(results.image, 0, 0, canvas.width, canvas.height);
       ctx.fillStyle = 'rgba(18, 18, 18, 0.84)';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -654,7 +718,7 @@ const AngryBirdsSlingshot: React.FC = () => {
       ctx.fillStyle = '#37474f';
       ctx.fillRect(0, groundY, canvas.width, 6);
 
-      // --- MediaPipe Hand Tracking & Gestures ---
+      // --- MediaPipe Hand Tracking ---
       let detectedResult: GestureDetectionResult | null = null;
       let handPos: Point | null = null;
       let pinchDist = 1.0;
@@ -680,7 +744,6 @@ const AngryBirdsSlingshot: React.FC = () => {
           window.drawLandmarks(ctx, landmarks, { color: '#ffffff', lineWidth: 1, radius: 2.5 });
         }
 
-        // Hand Cursor Ring
         ctx.beginPath();
         ctx.arc(handPos.x, handPos.y, 22, 0, Math.PI * 2);
         ctx.strokeStyle = pinchDist < 0.055 ? '#66bb6a' : '#ffffff';
@@ -705,7 +768,7 @@ const AngryBirdsSlingshot: React.FC = () => {
         }
         // Thumbs Up -> Cycle Birds
         else if (detectedResult.gesture === 'thumbs_up' && classifier.canTrigger('thumbs_up', 700)) {
-          const roster: BirdType[] = ['red', 'speed', 'bomb', 'split'];
+          const roster: BirdType[] = ['red', 'speed', 'bomb', 'split', 'terence'];
           const nextIdx = (roster.indexOf(currentBirdType.current) + 1) % roster.length;
           const nextBird = roster[nextIdx];
           setSelectedBird(nextBird);
@@ -744,12 +807,16 @@ const AngryBirdsSlingshot: React.FC = () => {
             pullPos.current.y = anchorPos.current.y + Math.sin(angle) * MAX_DRAG;
           }
 
+          const pPct = Math.round(Math.min(100, (dragDist / MAX_DRAG) * 100));
+          setPullPowerPct(pPct);
+
           if (dragDist > 25) {
             sound.playStretch(dragDist / MAX_DRAG);
           }
         }
       } else if (isPinching.current && (!handPos || pinchDist >= 0.055)) {
         isPinching.current = false;
+        setPullPowerPct(0);
         const dx = anchorPos.current.x - pullPos.current.x;
         const dy = anchorPos.current.y - pullPos.current.y;
         const stretchDist = Math.hypot(dx, dy);
@@ -767,7 +834,7 @@ const AngryBirdsSlingshot: React.FC = () => {
             y: anchorPos.current.y,
             vx: Math.cos(angle) * power,
             vy: Math.sin(angle) * power,
-            radius: birdType === 'bomb' ? 24 : 18,
+            radius: BIRD_CONFIG[birdType].radius,
             type: birdType,
             active: true,
             startTime: performance.now()
@@ -803,7 +870,7 @@ const AngryBirdsSlingshot: React.FC = () => {
           ctx.beginPath();
           ctx.moveTo(simX, simY);
 
-          for (let step = 0; step < 50; step++) {
+          for (let step = 0; step < 55; step++) {
             simX += simVx;
             simY += simVy;
             simVy += GRAVITY;
@@ -883,7 +950,7 @@ const AngryBirdsSlingshot: React.FC = () => {
       }
 
       if (flyingBirds.current.length === 0 && birdsRemaining.current > 0 && !levelClearedRef.current) {
-        drawBird(ctx, pullPos.current.x, pullPos.current.y, 20, currentBirdType.current);
+        drawBird(ctx, pullPos.current.x, pullPos.current.y, BIRD_CONFIG[currentBirdType.current].radius, currentBirdType.current);
       }
 
       if (flyingBirds.current.length === 0) {
@@ -915,7 +982,7 @@ const AngryBirdsSlingshot: React.FC = () => {
           });
         }
 
-        // Blue Bird Split Shot
+        // Blue Bird Split
         if (b.type === 'split' && !b.hasSplit && b.vx > 2 && performance.now() - b.startTime > 280) {
           b.hasSplit = true;
           sound.playBirdChirp('split');
@@ -965,7 +1032,6 @@ const AngryBirdsSlingshot: React.FC = () => {
           const dist = Math.hypot(b.x - closeX, b.y - closeY);
 
           if (dist < b.radius) {
-            // WAKE UP BLOCK & APPLY DAMAGE
             blk.isAwake = true;
             const impactSpeed = Math.hypot(b.vx, b.vy);
             const damage = impactSpeed * 12 * BIRD_CONFIG[b.type].power;
@@ -984,6 +1050,10 @@ const AngryBirdsSlingshot: React.FC = () => {
             if (b.type === 'bomb') {
               triggerTntBlast(b.x, b.y);
               b.active = false;
+            } else if (b.type === 'terence') {
+              // Big Terence plows through blocks without slowing down as much!
+              b.vx *= 0.75;
+              b.vy *= 0.75;
             } else {
               b.vx *= 0.35;
               b.vy *= 0.35;
@@ -1009,7 +1079,6 @@ const AngryBirdsSlingshot: React.FC = () => {
           }
         });
 
-        // Timeout or stop
         if (Math.hypot(b.vx, b.vy) < 0.6 || performance.now() - b.startTime > 4500) {
           b.active = false;
         }
@@ -1025,7 +1094,6 @@ const AngryBirdsSlingshot: React.FC = () => {
       for (let i = blocks.current.length - 1; i >= 0; i--) {
         const blk = blocks.current[i];
 
-        // ONLY SIMULATE PHYSICS IF BLOCK IS AWAKE!
         if (blk.isAwake) {
           blk.x += blk.vx;
           blk.y += blk.vy;
@@ -1043,7 +1111,6 @@ const AngryBirdsSlingshot: React.FC = () => {
             blk.vAngle *= 0.6;
           }
 
-          // WAKE UP NEIGHBORING BLOCKS ON CONTACT
           blocks.current.forEach(other => {
             if (other.id !== blk.id && !other.isAwake) {
               const dx = Math.abs(blk.x - other.x);
@@ -1056,7 +1123,6 @@ const AngryBirdsSlingshot: React.FC = () => {
             }
           });
 
-          // Crushing pigs under falling awake blocks
           pigs.current.forEach(p => {
             if (!p.alive) return;
             const dist = Math.hypot(blk.x - p.x, blk.y - p.y);
@@ -1071,7 +1137,6 @@ const AngryBirdsSlingshot: React.FC = () => {
           });
         }
 
-        // Destroyed Block check
         if (blk.hp <= 0) {
           if (blk.material === 'tnt') {
             triggerTntBlast(blk.x, blk.y);
@@ -1131,25 +1196,27 @@ const AngryBirdsSlingshot: React.FC = () => {
       }
 
       // --- CHECK LEVEL WIN OR LOSS ---
-      // ONLY trigger if the level has pigs AND the player has fired or blocks were interacted with!
       if (totalPigsInLevel.current > 0 && !levelClearedRef.current && !gameOverRef.current) {
         const livingPigs = pigs.current.filter(p => p.alive);
 
-        // Win Condition: All pigs cleared!
         if (livingPigs.length === 0) {
           levelClearedRef.current = true;
           setLevelCleared(true);
           sound.playVictoryFanfare();
-          const bonus = birdsRemaining.current * 10000;
+          
+          // Star Calculation (3 stars for 2+ birds saved, 2 stars for 1 bird saved, 1 star otherwise)
+          const birdsSaved = birdsRemaining.current;
+          const starsEarned = birdsSaved >= 2 ? 3 : birdsSaved === 1 ? 2 : 1;
+          setStars(starsEarned);
+
+          const bonus = birdsSaved * 10000;
           if (bonus > 0) {
             setScore(prev => prev + bonus);
             addFloatingText(`+${bonus} BIRD BONUS!`, canvas.width / 2, canvas.height / 2 - 80, '#66bb6a', 1.5);
           }
           addFloatingText('🎉 FORTRESS DEMOLISHED! LEVEL CLEARED!', canvas.width / 2, canvas.height / 2 - 40, '#ffd54f', 1.6);
         }
-        // Loss Condition: Out of birds and all flying birds have settled
         else if (birdsRemaining.current === 0 && flyingBirds.current.length === 0 && hasShotFired.current) {
-          // Check if any blocks are still moving fast
           const movingBlocks = blocks.current.some(b => b.isAwake && Math.hypot(b.vx, b.vy) > 0.8);
           if (!movingBlocks) {
             gameOverRef.current = true;
@@ -1213,18 +1280,19 @@ const AngryBirdsSlingshot: React.FC = () => {
     setIsMuted(m);
   };
 
-  const nextLevel = () => {
-    const nxt = levelRef.current >= 3 ? 1 : levelRef.current + 1;
-    setLevel(nxt);
+  const switchLevel = (lvlNum: number) => {
     if (canvasRef.current) {
-      loadLevel(nxt, canvasRef.current.width, canvasRef.current.height);
+      loadLevel(lvlNum, canvasRef.current.width, canvasRef.current.height);
     }
   };
 
+  const nextLevel = () => {
+    const nxt = levelRef.current >= 4 ? 1 : levelRef.current + 1;
+    switchLevel(nxt);
+  };
+
   const resetCurrentLevel = () => {
-    if (canvasRef.current) {
-      loadLevel(levelRef.current, canvasRef.current.width, canvasRef.current.height);
-    }
+    switchLevel(levelRef.current);
   };
 
   return (
@@ -1253,50 +1321,70 @@ const AngryBirdsSlingshot: React.FC = () => {
           </div>
         )}
 
-        {/* TOP-LEFT HUD */}
-        <div className="absolute top-6 left-6 z-40 flex items-center gap-3">
-          <div className="bg-[#1e1e1e]/90 backdrop-blur-md px-5 py-3.5 rounded-[28px] border border-[#444746] shadow-2xl flex items-center gap-4">
-            <div className="bg-[#fbc02d]/20 p-2.5 rounded-full">
-              <Trophy className="w-5 h-5 text-[#fbc02d]" />
+        {/* TOP-LEFT HUD: SCORE & LEVEL SELECTOR */}
+        <div className="absolute top-6 left-6 z-40 flex flex-col gap-3">
+          <div className="flex items-center gap-3">
+            <div className="bg-[#1e1e1e]/90 backdrop-blur-md px-5 py-3 rounded-[28px] border border-[#444746] shadow-2xl flex items-center gap-4">
+              <div className="bg-[#fbc02d]/20 p-2.5 rounded-full">
+                <Trophy className="w-5 h-5 text-[#fbc02d]" />
+              </div>
+              <div>
+                <p className="text-[10px] text-[#c4c7c5] uppercase tracking-wider font-semibold">Level {level} Score</p>
+                <p className="text-2xl font-bold text-white leading-none">{score.toLocaleString()}</p>
+              </div>
             </div>
-            <div>
-              <p className="text-[10px] text-[#c4c7c5] uppercase tracking-wider font-semibold">Level {level} Score</p>
-              <p className="text-2xl font-bold text-white leading-none">{score.toLocaleString()}</p>
+
+            <div className="bg-[#1e1e1e]/90 backdrop-blur-md px-4 py-3 rounded-full border border-[#444746] flex items-center gap-2 text-xs font-bold text-white">
+              <span>Birds:</span>
+              <div className="flex gap-1">
+                {Array.from({ length: birdsLeft }).map((_, idx) => (
+                  <span key={idx} className="text-base">{BIRD_CONFIG[selectedBird].icon}</span>
+                ))}
+              </div>
             </div>
+
+            <button
+              onClick={resetCurrentLevel}
+              className="bg-[#1e1e1e]/90 backdrop-blur-md p-3.5 rounded-full border border-[#444746] hover:bg-[#2e2e2e] transition shadow-lg text-[#c4c7c5] hover:text-white"
+              title="Restart Level"
+            >
+              <RotateCcw className="w-4 h-4" />
+            </button>
+
+            <button
+              onClick={toggleMute}
+              className="bg-[#1e1e1e]/90 backdrop-blur-md p-3.5 rounded-full border border-[#444746] hover:bg-[#2e2e2e] transition shadow-lg text-[#c4c7c5] hover:text-white"
+              title={isMuted ? 'Unmute' : 'Mute'}
+            >
+              {isMuted ? <VolumeX className="w-4 h-4 text-[#ef5350]" /> : <Volume2 className="w-4 h-4 text-[#66bb6a]" />}
+            </button>
+
+            <button
+              onClick={() => setShowGestureGuide(!showGestureGuide)}
+              className="bg-[#1e1e1e]/90 backdrop-blur-md px-3.5 py-3 rounded-full border border-[#444746] hover:bg-[#2e2e2e] transition shadow-lg text-[#c4c7c5] hover:text-white flex items-center gap-1.5 text-xs font-semibold"
+            >
+              <HelpCircle className="w-4 h-4 text-[#fbc02d]" />
+              <span>Gestures</span>
+            </button>
           </div>
 
-          <div className="bg-[#1e1e1e]/90 backdrop-blur-md px-4 py-3 rounded-full border border-[#444746] flex items-center gap-2 text-xs font-bold text-white">
-            <span>Birds:</span>
-            <div className="flex gap-1">
-              {Array.from({ length: birdsLeft }).map((_, idx) => (
-                <span key={idx} className="text-base">{BIRD_CONFIG[selectedBird].icon}</span>
-              ))}
-            </div>
+          {/* LEVEL SELECTOR PILLS (LEVELS 1-4) */}
+          <div className="flex items-center gap-2 bg-[#1e1e1e]/90 backdrop-blur-md p-1.5 rounded-full border border-[#444746] w-fit shadow-xl">
+            <span className="text-[10px] uppercase font-bold text-gray-400 px-2">Levels:</span>
+            {[1, 2, 3, 4].map(lvlNum => (
+              <button
+                key={lvlNum}
+                onClick={() => switchLevel(lvlNum)}
+                className={`px-3 py-1 rounded-full text-xs font-bold transition-all ${
+                  level === lvlNum 
+                    ? 'bg-[#fbc02d] text-black shadow-md scale-105' 
+                    : 'text-gray-400 hover:text-white hover:bg-[#333]'
+                }`}
+              >
+                Level {lvlNum}
+              </button>
+            ))}
           </div>
-
-          <button
-            onClick={resetCurrentLevel}
-            className="bg-[#1e1e1e]/90 backdrop-blur-md p-3.5 rounded-full border border-[#444746] hover:bg-[#2e2e2e] transition shadow-lg text-[#c4c7c5] hover:text-white"
-            title="Restart Level"
-          >
-            <RotateCcw className="w-4 h-4" />
-          </button>
-
-          <button
-            onClick={toggleMute}
-            className="bg-[#1e1e1e]/90 backdrop-blur-md p-3.5 rounded-full border border-[#444746] hover:bg-[#2e2e2e] transition shadow-lg text-[#c4c7c5] hover:text-white"
-            title={isMuted ? 'Unmute' : 'Mute'}
-          >
-            {isMuted ? <VolumeX className="w-4 h-4 text-[#ef5350]" /> : <Volume2 className="w-4 h-4 text-[#66bb6a]" />}
-          </button>
-
-          <button
-            onClick={() => setShowGestureGuide(!showGestureGuide)}
-            className="bg-[#1e1e1e]/90 backdrop-blur-md px-3.5 py-3 rounded-full border border-[#444746] hover:bg-[#2e2e2e] transition shadow-lg text-[#c4c7c5] hover:text-white flex items-center gap-1.5 text-xs font-semibold"
-          >
-            <HelpCircle className="w-4 h-4 text-[#fbc02d]" />
-            <span>Gestures</span>
-          </button>
         </div>
 
         {/* TOP-CENTER GESTURE BADGE */}
@@ -1314,22 +1402,42 @@ const AngryBirdsSlingshot: React.FC = () => {
           </div>
         </div>
 
-        {/* BOTTOM HUD: BIRD ROSTER PICKER */}
+        {/* SLINGSHOT PULL POWER GAUGE OVERLAY */}
+        {pullPowerPct > 0 && (
+          <div 
+            className="absolute z-40 pointer-events-none flex flex-col items-center gap-1"
+            style={{ left: `${SLINGSHOT_X}px`, bottom: '260px', transform: 'translateX(-50%)' }}
+          >
+            <div className="bg-[#1e1e1e]/90 backdrop-blur-md px-3 py-1 rounded-full border border-[#fbc02d] flex items-center gap-1.5 shadow-lg">
+              <Gauge className="w-3.5 h-3.5 text-[#fbc02d]" />
+              <span className="text-xs font-bold text-white font-mono">{pullPowerPct}% POWER</span>
+            </div>
+            <div className="w-24 h-2 bg-[#333] rounded-full overflow-hidden border border-white/20">
+              <div 
+                className="h-full bg-gradient-to-r from-[#66bb6a] via-[#fbc02d] to-[#e53935] transition-all"
+                style={{ width: `${pullPowerPct}%` }}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* BOTTOM HUD: BIRD ROSTER ARSENAL */}
         <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-40">
-          <div className="bg-[#1e1e1e]/90 backdrop-blur-md px-6 py-3.5 rounded-[32px] border border-[#444746] shadow-2xl flex items-center gap-3">
-            <span className="text-xs font-bold uppercase tracking-wider text-[#c4c7c5] mr-2">Bird Arsenal:</span>
-            {(['red', 'speed', 'bomb', 'split'] as BirdType[]).map(type => {
+          <div className="bg-[#1e1e1e]/90 backdrop-blur-md px-6 py-3 rounded-[32px] border border-[#444746] shadow-2xl flex items-center gap-2">
+            <span className="text-xs font-bold uppercase tracking-wider text-[#c4c7c5] mr-2">Arsenal:</span>
+            {(['red', 'speed', 'bomb', 'split', 'terence'] as BirdType[]).map(type => {
               const isSel = selectedBird === type;
               const cfg = BIRD_CONFIG[type];
               return (
                 <button
                   key={type}
                   onClick={() => setSelectedBird(type)}
-                  className={`px-4 py-2 rounded-2xl flex items-center gap-2 font-bold text-xs transition-all ${
+                  className={`px-3.5 py-1.5 rounded-2xl flex items-center gap-1.5 font-bold text-xs transition-all ${
                     isSel 
                       ? 'bg-white text-black scale-105 shadow-lg' 
                       : 'bg-[#2a2a2a] text-[#c4c7c5] hover:bg-[#333]'
                   }`}
+                  title={cfg.desc}
                 >
                   <span className="text-base">{cfg.icon}</span>
                   <span>{cfg.label}</span>
@@ -1339,13 +1447,24 @@ const AngryBirdsSlingshot: React.FC = () => {
           </div>
         </div>
 
-        {/* LEVEL CLEARED OVERLAY */}
+        {/* LEVEL CLEARED OVERLAY WITH STARS */}
         {levelCleared && (
           <div className="absolute inset-0 bg-black/60 backdrop-blur-sm z-50 flex flex-col items-center justify-center">
-            <div className="bg-[#1e1e1e] p-8 rounded-3xl border border-[#444746] shadow-2xl text-center max-w-sm w-full">
-              <span className="text-5xl mb-4 block">🏆</span>
-              <h2 className="text-2xl font-bold text-white mb-2">Level {level} Demolished!</h2>
-              <p className="text-sm text-[#9e9e9e] mb-6">Target pigs defeated! Remaining birds gave bonus score!</p>
+            <div className="bg-[#1e1e1e] p-8 rounded-3xl border border-[#444746] shadow-2xl text-center max-w-sm w-full animate-in fade-in zoom-in duration-300">
+              {/* Star Rating Display */}
+              <div className="flex justify-center gap-2 mb-3">
+                {[1, 2, 3].map(s => (
+                  <Star 
+                    key={s} 
+                    className={`w-9 h-9 ${s <= stars ? 'text-[#ffd54f] fill-[#ffd54f] animate-bounce' : 'text-gray-600'}`} 
+                  />
+                ))}
+              </div>
+              <h2 className="text-2xl font-bold text-white mb-1">Level {level} Demolished!</h2>
+              <p className="text-xs text-[#66bb6a] font-bold mb-4 font-mono">
+                {stars === 3 ? '⭐⭐⭐ 3 STARS - MASTER DEMOLITION!' : stars === 2 ? '⭐⭐ 2 STARS - GREAT SHOT!' : '⭐ 1 STAR - CLEARED!'}
+              </p>
+              <p className="text-xs text-[#9e9e9e] mb-6">Target pigs cleared! Unused birds awarded bonus points!</p>
               
               <div className="flex justify-center gap-3">
                 <button
@@ -1358,7 +1477,7 @@ const AngryBirdsSlingshot: React.FC = () => {
                   onClick={nextLevel}
                   className="px-6 py-2.5 rounded-full bg-[#fbc02d] hover:bg-[#f9a825] text-black font-extrabold text-xs flex items-center gap-2 shadow-lg"
                 >
-                  <span>Next Level</span>
+                  <span>{level >= 4 ? 'Loop to Level 1' : 'Next Level'}</span>
                   <ChevronRight className="w-4 h-4" />
                 </button>
               </div>
@@ -1369,10 +1488,10 @@ const AngryBirdsSlingshot: React.FC = () => {
         {/* GAME OVER OVERLAY */}
         {gameOver && (
           <div className="absolute inset-0 bg-black/60 backdrop-blur-sm z-50 flex flex-col items-center justify-center">
-            <div className="bg-[#1e1e1e] p-8 rounded-3xl border border-[#444746] shadow-2xl text-center max-w-sm w-full">
+            <div className="bg-[#1e1e1e] p-8 rounded-3xl border border-[#444746] shadow-2xl text-center max-w-sm w-full animate-in fade-in zoom-in duration-300">
               <span className="text-5xl mb-4 block">🐷</span>
               <h2 className="text-2xl font-bold text-white mb-2">Pigs Survived!</h2>
-              <p className="text-sm text-[#9e9e9e] mb-6">You ran out of birds. Aim for the foundation pillars to collapse the tower!</p>
+              <p className="text-sm text-[#9e9e9e] mb-6">You ran out of birds. Try using Big Terence or the Black Bomb Bird to take down the stone columns!</p>
               
               <div className="flex justify-center gap-3">
                 <button
@@ -1422,7 +1541,7 @@ const AngryBirdsSlingshot: React.FC = () => {
                 <span className="text-xl">👍</span>
                 <div>
                   <p className="font-bold text-[#fbc02d]">Thumbs Up (Cycle Bird)</p>
-                  <p className="text-gray-400">Cycles through Red, Yellow Speed, Black Bomb, and Blue Split birds.</p>
+                  <p className="text-gray-400">Cycles through Red, Yellow Speed, Black Bomb, Blue Split, and Big Terence.</p>
                 </div>
               </div>
               <div className="flex items-start gap-2.5">
@@ -1439,7 +1558,6 @@ const AngryBirdsSlingshot: React.FC = () => {
 
       {/* RIGHT: Gemini Structural Telemetry Panel */}
       <div className="w-[380px] bg-[#1e1e1e] border-l border-[#444746] flex flex-col h-full overflow-hidden shadow-2xl">
-        {/* GEMINI FLASH STRATEGY HEADER */}
         <div className="p-5 border-b-4 border-[#fbc02d] bg-[#252525] flex flex-col gap-2">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -1464,7 +1582,6 @@ const AngryBirdsSlingshot: React.FC = () => {
           )}
         </div>
 
-        {/* TELEMETRY HEADER */}
         <div className="p-3 border-b border-[#444746] bg-[#1e1e1e] flex items-center justify-between text-[#757575]">
           <div className="flex items-center gap-2">
             <Terminal className="w-4 h-4" />
