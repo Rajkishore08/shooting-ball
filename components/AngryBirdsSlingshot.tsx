@@ -76,6 +76,11 @@ const GRAVITY = 0.38;
 const GROUND_OFFSET = 70;
 const SLINGSHOT_X = 175;
 const MAX_DRAG = 145;
+const PINCH_GRAB_DIST = 0.055;
+const PINCH_HOLD_DIST = 0.080;
+const PINCH_RELEASE_DIST = 0.088;
+const MIN_FIRE_DRAG = 45;
+const MIN_PINCH_HOLD_MS = 140;
 
 const BIRD_CONFIG: Record<BirdType, { label: string, color: string, icon: string, desc: string, power: number, radius: number }> = {
   red:     { label: 'Red Leader',   color: '#e53935', icon: '🔴', desc: 'Heavy, balanced kinetic impact', power: 1.0, radius: 18 },
@@ -123,6 +128,8 @@ const AngryBirdsSlingshot: React.FC = () => {
   const gameOverRef = useRef<boolean>(false);
   const hasShotFired = useRef<boolean>(false);
   const nextLevelRef = useRef<() => void>(() => {});
+  const pinchStartTime = useRef<number>(0);
+  const lostHandFrames = useRef<number>(0);
 
   // React State
   const [loading, setLoading] = useState(true);
@@ -751,8 +758,8 @@ const AngryBirdsSlingshot: React.FC = () => {
 
         ctx.beginPath();
         ctx.arc(handPos.x, handPos.y, 22, 0, Math.PI * 2);
-        ctx.strokeStyle = pinchDist < 0.055 ? '#66bb6a' : '#ffffff';
-        ctx.lineWidth = 2;
+        ctx.strokeStyle = isPinching.current || pinchDist < PINCH_GRAB_DIST ? '#66bb6a' : '#ffffff';
+        ctx.lineWidth = 2.5;
         ctx.stroke();
 
         const classifier = classifierRef.current;
@@ -804,65 +811,97 @@ const AngryBirdsSlingshot: React.FC = () => {
       // --- SLINGSHOT CONTROLS ---
       const canShoot = birdsRemaining.current > 0 && flyingBirds.current.length === 0 && !levelClearedRef.current && !gameOverRef.current;
 
-      if (canShoot && handPos && pinchDist < 0.055) {
-        const dToAnchor = Math.hypot(handPos.x - pullPos.current.x, handPos.y - pullPos.current.y);
-        if (!isPinching.current && dToAnchor < 90) {
-          isPinching.current = true;
-        }
+      if (canShoot) {
+        if (handPos) {
+          lostHandFrames.current = 0;
 
-        if (isPinching.current) {
-          pullPos.current = { x: handPos.x, y: handPos.y };
-          const dragDx = pullPos.current.x - anchorPos.current.x;
-          const dragDy = pullPos.current.y - anchorPos.current.y;
-          const dragDist = Math.hypot(dragDx, dragDy);
-
-          if (dragDist > MAX_DRAG) {
-            const angle = Math.atan2(dragDy, dragDx);
-            pullPos.current.x = anchorPos.current.x + Math.cos(angle) * MAX_DRAG;
-            pullPos.current.y = anchorPos.current.y + Math.sin(angle) * MAX_DRAG;
+          // 1. Not currently pinching: grab only when pinching tightly near the bird/slingshot
+          if (!isPinching.current) {
+            const dToPull = Math.hypot(handPos.x - pullPos.current.x, handPos.y - pullPos.current.y);
+            const dToAnchor = Math.hypot(handPos.x - anchorPos.current.x, handPos.y - anchorPos.current.y);
+            if (pinchDist < PINCH_GRAB_DIST && (dToPull < 70 || dToAnchor < 70)) {
+              isPinching.current = true;
+              pinchStartTime.current = performance.now();
+            }
           }
 
-          const pPct = Math.round(Math.min(100, (dragDist / MAX_DRAG) * 100));
-          setPullPowerPct(pPct);
+          // 2. Currently pinching: drag while pinch is held within generous HOLD threshold
+          if (isPinching.current) {
+            if (pinchDist < PINCH_HOLD_DIST) {
+              pullPos.current = { x: handPos.x, y: handPos.y };
+              const dragDx = pullPos.current.x - anchorPos.current.x;
+              const dragDy = pullPos.current.y - anchorPos.current.y;
+              const dragDist = Math.hypot(dragDx, dragDy);
 
-          if (dragDist > 25) {
-            sound.playStretch(dragDist / MAX_DRAG);
+              if (dragDist > MAX_DRAG) {
+                const angle = Math.atan2(dragDy, dragDx);
+                pullPos.current.x = anchorPos.current.x + Math.cos(angle) * MAX_DRAG;
+                pullPos.current.y = anchorPos.current.y + Math.sin(angle) * MAX_DRAG;
+              }
+
+              const pPct = Math.round(Math.min(100, (dragDist / MAX_DRAG) * 100));
+              setPullPowerPct(pPct);
+
+              if (dragDist > 30) {
+                sound.playStretch(dragDist / MAX_DRAG);
+              }
+            } else if (pinchDist >= PINCH_RELEASE_DIST) {
+              // Deliberate pinch release
+              const holdTime = performance.now() - pinchStartTime.current;
+              const dx = anchorPos.current.x - pullPos.current.x;
+              const dy = anchorPos.current.y - pullPos.current.y;
+              const stretchDist = Math.hypot(dx, dy);
+
+              isPinching.current = false;
+              setPullPowerPct(0);
+
+              // ONLY fire if genuinely dragged beyond MIN_FIRE_DRAG (45px) and held for MIN_PINCH_HOLD_MS
+              if (stretchDist >= MIN_FIRE_DRAG && holdTime >= MIN_PINCH_HOLD_MS) {
+                const power = stretchDist * 0.165;
+                const angle = Math.atan2(dy, dx);
+                const birdType = currentBirdType.current;
+
+                sound.playBirdChirp(birdType);
+                hasShotFired.current = true;
+
+                flyingBirds.current.push({
+                  x: anchorPos.current.x,
+                  y: anchorPos.current.y,
+                  vx: Math.cos(angle) * power,
+                  vy: Math.sin(angle) * power,
+                  radius: BIRD_CONFIG[birdType].radius,
+                  type: birdType,
+                  active: true,
+                  startTime: performance.now()
+                });
+
+                birdsRemaining.current -= 1;
+                setBirdsLeft(birdsRemaining.current);
+                pullPos.current = { ...anchorPos.current };
+              } else {
+                // Drag was too small or accidental flick: cancel smoothly without consuming bird
+                pullPos.current = { ...anchorPos.current };
+              }
+            }
+          }
+        } else {
+          // Hand tracking briefly dropped: debounce before cancelling
+          if (isPinching.current) {
+            lostHandFrames.current += 1;
+            if (lostHandFrames.current > 4) {
+              isPinching.current = false;
+              setPullPowerPct(0);
+              pullPos.current = { ...anchorPos.current };
+            }
           }
         }
-      } else if (isPinching.current && (!handPos || pinchDist >= 0.055)) {
+      } else if (isPinching.current) {
         isPinching.current = false;
         setPullPowerPct(0);
-        const dx = anchorPos.current.x - pullPos.current.x;
-        const dy = anchorPos.current.y - pullPos.current.y;
-        const stretchDist = Math.hypot(dx, dy);
+        pullPos.current = { ...anchorPos.current };
+      }
 
-        if (stretchDist > 25) {
-          const power = stretchDist * 0.165;
-          const angle = Math.atan2(dy, dx);
-          const birdType = currentBirdType.current;
-
-          sound.playBirdChirp(birdType);
-          hasShotFired.current = true;
-
-          flyingBirds.current.push({
-            x: anchorPos.current.x,
-            y: anchorPos.current.y,
-            vx: Math.cos(angle) * power,
-            vy: Math.sin(angle) * power,
-            radius: BIRD_CONFIG[birdType].radius,
-            type: birdType,
-            active: true,
-            startTime: performance.now()
-          });
-
-          birdsRemaining.current -= 1;
-          setBirdsLeft(birdsRemaining.current);
-
-          pullPos.current = { ...anchorPos.current };
-        } else {
-          pullPos.current = { ...anchorPos.current };
-        }
-      } else if (flyingBirds.current.length === 0 && !isPinching.current) {
+      if (flyingBirds.current.length === 0 && !isPinching.current) {
         pullPos.current.x += (anchorPos.current.x - pullPos.current.x) * 0.2;
         pullPos.current.y += (anchorPos.current.y - pullPos.current.y) * 0.2;
       }

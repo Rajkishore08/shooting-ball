@@ -41,7 +41,11 @@ import {
   CheckCircle2
 } from 'lucide-react';
 
-const PINCH_THRESHOLD = 0.055;
+const PINCH_GRAB_DIST = 0.055;
+const PINCH_HOLD_DIST = 0.080;
+const PINCH_RELEASE_DIST = 0.088;
+const MIN_FIRE_DRAG = 45;
+const MIN_PINCH_HOLD_MS = 140;
 const GRAVITY = 0.0; 
 const FRICTION = 0.998; 
 
@@ -101,6 +105,8 @@ const GeminiSlingshot: React.FC = () => {
   const ballPos = useRef<Point>({ x: 0, y: 0 });
   const anchorPos = useRef<Point>({ x: 0, y: 0 });
   const isPinching = useRef<boolean>(false);
+  const pinchStartTime = useRef<number>(0);
+  const lostHandFrames = useRef<number>(0);
   const bubbles = useRef<Bubble[]>([]);
   const particles = useRef<Particle[]>([]);
   const fallingBubbles = useRef<FallingBubble[]>([]);
@@ -753,7 +759,7 @@ const GeminiSlingshot: React.FC = () => {
         
         ctx.beginPath();
         ctx.arc(handPos.x, handPos.y, 22, 0, Math.PI * 2);
-        ctx.strokeStyle = pinchDist < PINCH_THRESHOLD ? '#66bb6a' : '#ffffff';
+        ctx.strokeStyle = isPinching.current || pinchDist < PINCH_GRAB_DIST ? '#66bb6a' : '#ffffff';
         ctx.lineWidth = 2.5;
         ctx.stroke();
 
@@ -844,93 +850,116 @@ const GeminiSlingshot: React.FC = () => {
       const isLocked = isAiThinkingRef.current;
       const isShootingAllowed = !isLocked && projectiles.current.length === 0;
 
-      if (isShootingAllowed && handPos && pinchDist < PINCH_THRESHOLD) {
-        const distToBall = Math.hypot(handPos.x - ballPos.current.x, handPos.y - ballPos.current.y);
-        if (!isPinching.current && distToBall < 100) {
-          isPinching.current = true;
-        }
-        
-        if (isPinching.current) {
-          ballPos.current = { x: handPos.x, y: handPos.y };
-          const dragDx = ballPos.current.x - anchorPos.current.x;
-          const dragDy = ballPos.current.y - anchorPos.current.y;
-          const dragDist = Math.hypot(dragDx, dragDy);
-          
-          if (dragDist > MAX_DRAG_DIST) {
-            const angle = Math.atan2(dragDy, dragDx);
-            ballPos.current.x = anchorPos.current.x + Math.cos(angle) * MAX_DRAG_DIST;
-            ballPos.current.y = anchorPos.current.y + Math.sin(angle) * MAX_DRAG_DIST;
+      if (isShootingAllowed) {
+        if (handPos) {
+          lostHandFrames.current = 0;
+
+          // 1. Not currently pinching: grab only when pinching tightly near the ammo ball/anchor
+          if (!isPinching.current) {
+            const distToBall = Math.hypot(handPos.x - ballPos.current.x, handPos.y - ballPos.current.y);
+            const distToAnchor = Math.hypot(handPos.x - anchorPos.current.x, handPos.y - anchorPos.current.y);
+            if (pinchDist < PINCH_GRAB_DIST && (distToBall < 70 || distToAnchor < 70)) {
+              isPinching.current = true;
+              pinchStartTime.current = performance.now();
+            }
           }
 
-          if (dragDist > 30) {
-            sound.playStretch(dragDist / MAX_DRAG_DIST);
-          }
-        }
-      } 
-      else if (isPinching.current && (!handPos || pinchDist >= PINCH_THRESHOLD || isLocked)) {
-        isPinching.current = false;
-        
-        if (isLocked) {
-          ballPos.current = { ...anchorPos.current };
-        } else {
-          const dx = anchorPos.current.x - ballPos.current.x;
-          const dy = anchorPos.current.y - ballPos.current.y;
-          const stretchDist = Math.hypot(dx, dy);
-          
-          if (stretchDist > 30) {
-            const powerRatio = Math.min(stretchDist / MAX_DRAG_DIST, 1.0);
-            const velocityMultiplier = MIN_FORCE_MULT + (MAX_FORCE_MULT - MIN_FORCE_MULT) * (powerRatio * powerRatio);
-            const baseVx = dx * velocityMultiplier;
-            const baseVy = dy * velocityMultiplier;
+          // 2. Currently pinching: update drag position as long as pinch is held within HOLD threshold
+          if (isPinching.current) {
+            if (pinchDist < PINCH_HOLD_DIST) {
+              ballPos.current = { x: handPos.x, y: handPos.y };
+              const dragDx = ballPos.current.x - anchorPos.current.x;
+              const dragDy = ballPos.current.y - anchorPos.current.y;
+              const dragDist = Math.hypot(dragDx, dragDy);
+              
+              if (dragDist > MAX_DRAG_DIST) {
+                const angle = Math.atan2(dragDy, dragDx);
+                ballPos.current.x = anchorPos.current.x + Math.cos(angle) * MAX_DRAG_DIST;
+                ballPos.current.y = anchorPos.current.y + Math.sin(angle) * MAX_DRAG_DIST;
+              }
 
-            sound.playLaunch(activeShotTypeRef.current);
+              if (dragDist > 30) {
+                sound.playStretch(dragDist / MAX_DRAG_DIST);
+              }
+            } else if (pinchDist >= PINCH_RELEASE_DIST) {
+              // Deliberate pinch release
+              const holdTime = performance.now() - pinchStartTime.current;
+              const dx = anchorPos.current.x - ballPos.current.x;
+              const dy = anchorPos.current.y - ballPos.current.y;
+              const stretchDist = Math.hypot(dx, dy);
 
-            if (activeShotTypeRef.current === 'triple') {
-              const spreadAngle = 0.22;
-              const speed = Math.hypot(baseVx, baseVy);
-              const baseAngle = Math.atan2(baseVy, baseVx);
+              isPinching.current = false;
 
-              [-spreadAngle, 0, spreadAngle].forEach((offset) => {
-                const angle = baseAngle + offset;
-                projectiles.current.push({
-                  x: anchorPos.current.x,
-                  y: anchorPos.current.y,
-                  vx: Math.cos(angle) * speed,
-                  vy: Math.sin(angle) * speed,
-                  color: selectedColorRef.current,
-                  shotType: 'triple',
-                  radius: BUBBLE_RADIUS,
-                  startTime: performance.now(),
-                  active: true
-                });
-              });
+              // ONLY fire if genuinely dragged beyond MIN_FIRE_DRAG (45px) and held for MIN_PINCH_HOLD_MS
+              if (stretchDist >= MIN_FIRE_DRAG && holdTime >= MIN_PINCH_HOLD_MS) {
+                const powerRatio = Math.min(stretchDist / MAX_DRAG_DIST, 1.0);
+                const velocityMultiplier = MIN_FORCE_MULT + (MAX_FORCE_MULT - MIN_FORCE_MULT) * (powerRatio * powerRatio);
+                const baseVx = dx * velocityMultiplier;
+                const baseVy = dy * velocityMultiplier;
 
-              setActiveShotType('normal');
-              activeShotTypeRef.current = 'normal';
-            } else {
-              projectiles.current.push({
-                x: anchorPos.current.x,
-                y: anchorPos.current.y,
-                vx: baseVx,
-                vy: baseVy,
-                color: selectedColorRef.current,
-                shotType: activeShotTypeRef.current,
-                radius: BUBBLE_RADIUS,
-                startTime: performance.now(),
-                active: true
-              });
+                sound.playLaunch(activeShotTypeRef.current);
 
-              if (activeShotTypeRef.current === 'bomb') {
-                setActiveShotType('normal');
-                activeShotTypeRef.current = 'normal';
+                if (activeShotTypeRef.current === 'triple') {
+                  const spreadAngle = 0.22;
+                  const speed = Math.hypot(baseVx, baseVy);
+                  const baseAngle = Math.atan2(baseVy, baseVx);
+
+                  [-spreadAngle, 0, spreadAngle].forEach((offset) => {
+                    const angle = baseAngle + offset;
+                    projectiles.current.push({
+                      x: anchorPos.current.x,
+                      y: anchorPos.current.y,
+                      vx: Math.cos(angle) * speed,
+                      vy: Math.sin(angle) * speed,
+                      color: selectedColorRef.current,
+                      shotType: 'triple',
+                      radius: BUBBLE_RADIUS,
+                      startTime: performance.now(),
+                      active: true
+                    });
+                  });
+
+                  setActiveShotType('normal');
+                  activeShotTypeRef.current = 'normal';
+                } else {
+                  projectiles.current.push({
+                    x: anchorPos.current.x,
+                    y: anchorPos.current.y,
+                    vx: baseVx,
+                    vy: baseVy,
+                    color: selectedColorRef.current,
+                    shotType: activeShotTypeRef.current,
+                    radius: BUBBLE_RADIUS,
+                    startTime: performance.now(),
+                    active: true
+                  });
+
+                  if (activeShotTypeRef.current === 'bomb') {
+                    setActiveShotType('normal');
+                    activeShotTypeRef.current = 'normal';
+                  }
+                }
+
+                ballPos.current = { ...anchorPos.current };
+              } else {
+                // Drag was too small or accidental flick: cancel smoothly without firing
+                ballPos.current = { ...anchorPos.current };
               }
             }
-
-            ballPos.current = { ...anchorPos.current };
-          } else {
-            ballPos.current = { ...anchorPos.current };
+          }
+        } else {
+          // Hand tracking briefly dropped: debounce before cancelling
+          if (isPinching.current) {
+            lostHandFrames.current += 1;
+            if (lostHandFrames.current > 4) {
+              isPinching.current = false;
+              ballPos.current = { ...anchorPos.current };
+            }
           }
         }
+      } else if (isPinching.current) {
+        isPinching.current = false;
+        ballPos.current = { ...anchorPos.current };
       }
       else if (projectiles.current.length === 0 && !isPinching.current) {
         const dx = anchorPos.current.x - ballPos.current.x;
