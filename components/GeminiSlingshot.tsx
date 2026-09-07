@@ -580,11 +580,15 @@ const GeminiSlingshot: React.FC = () => {
     ctx.fill();
 
     if (shotType === 'triple') {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(-1, 1); // Counteract canvas CSS scaleX(-1)
       ctx.fillStyle = '#ffffff';
       ctx.font = 'bold 12px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('3x', x, y);
+      ctx.fillText('3x', 0, 0);
+      ctx.restore();
     }
 
     ctx.restore();
@@ -755,15 +759,25 @@ const GeminiSlingshot: React.FC = () => {
 
         const classifier = classifierRef.current;
 
+        // Position notification directly below the hand gesture (or above slingshot if no hand)
+        const getGesturePos = () => {
+          if (handPos) {
+            const y = handPos.y < canvas.height - 100 ? handPos.y + 40 : handPos.y - 50;
+            return { x: handPos.x, y };
+          }
+          return { x: anchorPos.current.x, y: anchorPos.current.y - 70 };
+        };
+
         if (detectedResult.gesture === 'fist' && classifier.canTrigger('fist', 800)) {
           const newShotType: ShotType = activeShotTypeRef.current === 'bomb' ? 'normal' : 'bomb';
           setActiveShotType(newShotType);
           activeShotTypeRef.current = newShotType;
           sound.playGestureActivate('fist');
+          const pos = getGesturePos();
           addFloatingText(
             newShotType === 'bomb' ? '💣 BOMB SHOT ARMED!' : 'Normal Shot Ready', 
-            anchorPos.current.x, 
-            anchorPos.current.y - 70, 
+            pos.x, 
+            pos.y, 
             '#ff7043', 
             1.2
           );
@@ -773,10 +787,11 @@ const GeminiSlingshot: React.FC = () => {
           setActiveShotType(newShotType);
           activeShotTypeRef.current = newShotType;
           sound.playGestureActivate('peace');
+          const pos = getGesturePos();
           addFloatingText(
             newShotType === 'triple' ? '✌️ TRIPLE VOLLEY ARMED!' : 'Normal Shot Ready', 
-            anchorPos.current.x, 
-            anchorPos.current.y - 70, 
+            pos.x, 
+            pos.y, 
             '#ab47bc', 
             1.2
           );
@@ -788,7 +803,8 @@ const GeminiSlingshot: React.FC = () => {
           if (!isAiThinkingRef.current) {
             sound.playGestureActivate('open_palm');
             captureRequestRef.current = true;
-            addFloatingText('🖐️ TACTICAL SCAN REQUESTED!', anchorPos.current.x, anchorPos.current.y - 90, '#66bb6a', 1.2);
+            const pos = getGesturePos();
+            addFloatingText('🖐️ TACTICAL SCAN REQUESTED!', pos.x, pos.y, '#66bb6a', 1.2);
           }
         }
 
@@ -1208,13 +1224,16 @@ const GeminiSlingshot: React.FC = () => {
           floatingTexts.current.splice(tIdx, 1);
         } else {
           ctx.save();
+          ctx.translate(ft.x, ft.y);
+          ctx.scale(-1, 1); // Invert X-axis to counteract CSS transform: scaleX(-1) on canvas
           ctx.globalAlpha = ft.alpha;
           ctx.font = `bold ${Math.round(18 * ft.scale)}px sans-serif`;
           ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
           ctx.fillStyle = ft.color;
-          ctx.shadowColor = 'rgba(0,0,0,0.8)';
+          ctx.shadowColor = 'rgba(0,0,0,0.85)';
           ctx.shadowBlur = 6;
-          ctx.fillText(ft.text, ft.x, ft.y);
+          ctx.fillText(ft.text, 0, 0);
           ctx.restore();
         }
       }

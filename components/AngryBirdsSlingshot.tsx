@@ -627,10 +627,14 @@ const AngryBirdsSlingshot: React.FC = () => {
 
     if (b.material === 'tnt') {
       ctx.fillStyle = '#ffeb3b';
-      ctx.font = 'bold 12px sans-serif';
+      ctx.save();
+      ctx.scale(-1, 1); // Counteract canvas CSS scaleX(-1)
+      ctx.font = 'bold 13px sans-serif';
+      ctx.fillStyle = '#ffffff';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText('TNT', 0, 0);
+      ctx.restore();
     } else if (b.material === 'wood') {
       ctx.strokeStyle = 'rgba(0,0,0,0.15)';
       ctx.lineWidth = 1;
@@ -752,19 +756,30 @@ const AngryBirdsSlingshot: React.FC = () => {
 
         const classifier = classifierRef.current;
 
+        // Position notification directly below the hand gesture (or above slingshot if no hand)
+        const getGesturePos = () => {
+          if (handPos) {
+            const y = handPos.y < canvas.height - 100 ? handPos.y + 40 : handPos.y - 50;
+            return { x: handPos.x, y };
+          }
+          return { x: anchorPos.current.x, y: anchorPos.current.y - 70 };
+        };
+
         // Fist -> Bomb Bird
         if (detectedResult.gesture === 'fist' && classifier.canTrigger('fist', 700)) {
           setSelectedBird('bomb');
           currentBirdType.current = 'bomb';
           sound.playGestureActivate('fist');
-          addFloatingText('💣 BOMB BIRD ARMED!', anchorPos.current.x, anchorPos.current.y - 70, '#ff5722', 1.3);
+          const pos = getGesturePos();
+          addFloatingText('💣 BOMB BIRD ARMED!', pos.x, pos.y, '#ff5722', 1.3);
         }
         // Peace -> Triple Split Bird
         else if (detectedResult.gesture === 'peace' && classifier.canTrigger('peace', 700)) {
           setSelectedBird('split');
           currentBirdType.current = 'split';
           sound.playGestureActivate('peace');
-          addFloatingText('✌️ TRIPLE SPLIT ARMED!', anchorPos.current.x, anchorPos.current.y - 70, '#039be5', 1.3);
+          const pos = getGesturePos();
+          addFloatingText('✌️ TRIPLE SPLIT ARMED!', pos.x, pos.y, '#039be5', 1.3);
         }
         // Thumbs Up -> Cycle Birds
         else if (detectedResult.gesture === 'thumbs_up' && classifier.canTrigger('thumbs_up', 700)) {
@@ -774,14 +789,16 @@ const AngryBirdsSlingshot: React.FC = () => {
           setSelectedBird(nextBird);
           currentBirdType.current = nextBird;
           sound.playGestureActivate('thumbs_up');
-          addFloatingText(`Bird: ${BIRD_CONFIG[nextBird].label.toUpperCase()}`, anchorPos.current.x, anchorPos.current.y - 70, BIRD_CONFIG[nextBird].color);
+          const pos = getGesturePos();
+          addFloatingText(`Bird: ${BIRD_CONFIG[nextBird].label.toUpperCase()}`, pos.x, pos.y, BIRD_CONFIG[nextBird].color);
         }
         // Open Palm -> Gemini Structural Weak-Point Scan
         else if (detectedResult.gesture === 'open_palm' && classifier.canTrigger('open_palm', 2000)) {
           if (!isAiThinkingRef.current) {
             sound.playGestureActivate('open_palm');
             captureRequestRef.current = true;
-            addFloatingText('🖐️ GEMINI WEAK-POINT SCAN!', anchorPos.current.x + 80, anchorPos.current.y - 90, '#66bb6a', 1.3);
+            const pos = getGesturePos();
+            addFloatingText('🖐️ GEMINI WEAK-POINT SCAN!', pos.x, pos.y, '#66bb6a', 1.3);
           }
         }
       }
@@ -919,8 +936,14 @@ const AngryBirdsSlingshot: React.FC = () => {
         ctx.stroke();
 
         ctx.fillStyle = '#66bb6a';
+        ctx.save();
+        ctx.translate(targetPt.x, targetPt.y - 32);
+        ctx.scale(-1, 1); // Counteract canvas CSS scaleX(-1)
         ctx.font = 'bold 11px sans-serif';
-        ctx.fillText('WEAK POINT', targetPt.x - 32, targetPt.y - 32);
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('WEAK POINT', 0, 0);
+        ctx.restore();
         ctx.restore();
       }
 
@@ -1184,13 +1207,16 @@ const AngryBirdsSlingshot: React.FC = () => {
           floatingTexts.current.splice(i, 1);
         } else {
           ctx.save();
+          ctx.translate(ft.x, ft.y);
+          ctx.scale(-1, 1); // Invert X-axis to counteract CSS transform: scaleX(-1) on canvas
           ctx.globalAlpha = ft.alpha;
           ctx.font = `bold ${Math.round(18 * ft.scale)}px sans-serif`;
           ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
           ctx.fillStyle = ft.color;
-          ctx.shadowColor = 'rgba(0,0,0,0.8)';
+          ctx.shadowColor = 'rgba(0,0,0,0.85)';
           ctx.shadowBlur = 6;
-          ctx.fillText(ft.text, ft.x, ft.y);
+          ctx.fillText(ft.text, 0, 0);
           ctx.restore();
         }
       }
