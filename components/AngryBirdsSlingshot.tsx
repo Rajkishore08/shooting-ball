@@ -1421,10 +1421,10 @@ const AngryBirdsSlingshot: React.FC = () => {
           </div>
         )}
 
-        {/* BOTTOM HUD: BIRD ROSTER ARSENAL */}
-        <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-40">
-          <div className="bg-[#1e1e1e]/90 backdrop-blur-md px-6 py-3 rounded-[32px] border border-[#444746] shadow-2xl flex items-center gap-2">
-            <span className="text-xs font-bold uppercase tracking-wider text-[#c4c7c5] mr-2">Arsenal:</span>
+        {/* COMPACT BOTTOM-LEFT HUD: BIRD ROSTER ARSENAL */}
+        <div className="absolute bottom-3 left-6 z-40">
+          <div className="bg-[#1e1e1e]/85 backdrop-blur-md px-3.5 py-1.5 rounded-full border border-[#444746]/70 shadow-lg flex items-center gap-1.5">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400 pl-1 pr-1">Birds:</span>
             {(['red', 'speed', 'bomb', 'split', 'terence'] as BirdType[]).map(type => {
               const isSel = selectedBird === type;
               const cfg = BIRD_CONFIG[type];
@@ -1432,15 +1432,15 @@ const AngryBirdsSlingshot: React.FC = () => {
                 <button
                   key={type}
                   onClick={() => setSelectedBird(type)}
-                  className={`px-3.5 py-1.5 rounded-2xl flex items-center gap-1.5 font-bold text-xs transition-all ${
+                  className={`px-2.5 py-1 rounded-full flex items-center gap-1 font-bold text-[11px] transition-all ${
                     isSel 
-                      ? 'bg-white text-black scale-105 shadow-lg' 
-                      : 'bg-[#2a2a2a] text-[#c4c7c5] hover:bg-[#333]'
+                      ? 'bg-white text-black shadow-md scale-105' 
+                      : 'bg-[#2a2a2a]/90 text-[#c4c7c5] hover:bg-[#383838] hover:text-white'
                   }`}
-                  title={cfg.desc}
+                  title={`${cfg.label}: ${cfg.desc}`}
                 >
-                  <span className="text-base">{cfg.icon}</span>
-                  <span>{cfg.label}</span>
+                  <span className="text-xs">{cfg.icon}</span>
+                  <span className="hidden xl:inline">{cfg.label.split(' ')[0]}</span>
                 </button>
               );
             })}

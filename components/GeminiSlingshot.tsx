@@ -1374,15 +1374,12 @@ const GeminiSlingshot: React.FC = () => {
           </div>
         </div>
 
-        {/* BOTTOM HUD: Color Palette Picker */}
-        <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-40">
-          <div className="bg-[#1e1e1e]/90 backdrop-blur-md px-6 py-4 rounded-[32px] border border-[#444746] shadow-2xl flex items-center gap-4">
-            <div className="hidden md:flex flex-col items-start mr-2">
-              <p className="text-xs text-[#c4c7c5] uppercase font-bold tracking-wider">Ammo Palette</p>
-              <p className="text-[10px] text-[#757575]">Air point or click</p>
-            </div>
+        {/* COMPACT BOTTOM HUD: Color Palette Picker */}
+        <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-40">
+          <div className="bg-[#1e1e1e]/85 backdrop-blur-md px-4 py-2 rounded-full border border-[#444746]/70 shadow-lg flex items-center gap-2.5">
+            <span className="text-[10px] text-gray-400 uppercase font-bold tracking-wider mr-1 hidden sm:inline">Ammo:</span>
             {availableColors.length === 0 ? (
-              <p className="text-sm text-gray-500">No ammo</p>
+              <p className="text-xs text-gray-500">No ammo</p>
             ) : (
               COLOR_KEYS.filter(c => availableColors.includes(c)).map(color => {
                 const isSelected = selectedColor === color;
@@ -1397,26 +1394,26 @@ const GeminiSlingshot: React.FC = () => {
                       setSelectedColor(color);
                       selectedColorRef.current = color;
                     }}
-                    className={`relative w-14 h-14 rounded-full transition-all duration-300 transform flex items-center justify-center
-                      ${isSelected ? 'scale-110 ring-4 ring-white/60 z-10' : 'opacity-80 hover:opacity-100 hover:scale-105'}
-                      ${isHovered ? 'ring-4 ring-[#a8c7fa] scale-115 animate-pulse' : ''}
+                    className={`relative w-10 h-10 rounded-full transition-all duration-300 transform flex items-center justify-center
+                      ${isSelected ? 'scale-110 ring-2 ring-white/80 z-10' : 'opacity-80 hover:opacity-100 hover:scale-105'}
+                      ${isHovered ? 'ring-2 ring-[#a8c7fa] scale-110 animate-pulse' : ''}
                     `}
                     style={{ 
                       background: `radial-gradient(circle at 35% 35%, ${config.hex}, ${adjustColor(config.hex, -60)})`,
                       boxShadow: isSelected 
-                        ? `0 0 22px ${config.hex}, inset 0 -4px 4px rgba(0,0,0,0.3)`
-                        : '0 4px 6px rgba(0,0,0,0.3), inset 0 -4px 4px rgba(0,0,0,0.3)'
+                        ? `0 0 14px ${config.hex}, inset 0 -2px 2px rgba(0,0,0,0.3)`
+                        : '0 2px 4px rgba(0,0,0,0.3)'
                     }}
                   >
-                    <div className="absolute top-2 left-3 w-4 h-2 bg-white/40 rounded-full transform -rotate-45 filter blur-[1px]" />
+                    <div className="absolute top-1 left-2 w-3 h-1.5 bg-white/40 rounded-full transform -rotate-45 filter blur-[0.5px]" />
                     
                     {isRecommended && !isSelected && (
-                      <span className="absolute -top-1 -right-1 w-5 h-5 bg-white text-black text-[10px] font-bold flex items-center justify-center rounded-full animate-bounce shadow-md">
+                      <span className="absolute -top-1 -right-1 w-4 h-4 bg-white text-black text-[9px] font-bold flex items-center justify-center rounded-full animate-bounce shadow-md">
                         !
                       </span>
                     )}
                     {isSelected && (
-                      <MousePointerClick className="w-6 h-6 text-white/90 drop-shadow-md" />
+                      <MousePointerClick className="w-4 h-4 text-white/90 drop-shadow-md" />
                     )}
                   </button>
                 );
