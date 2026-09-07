@@ -90,7 +90,7 @@ const GESTURE_LABELS: Record<GestureType, { label: string, icon: string, hint: s
   pinch: { label: 'Pinch & Pull', icon: '👌', hint: 'Aim slingshot along parabolic trajectory arc' },
   fist: { label: 'Bomb Bird', icon: '✊', hint: 'Arm Black Bomb Bird for explosive blast' },
   peace: { label: 'Triple Split', icon: '✌️', hint: 'Arm Blue Triple Bird to demolish wide structures' },
-  thumbs_up: { label: 'Cycle Bird', icon: '👍', hint: 'Cycle through available bird arsenal' },
+  thumbs_up: { label: 'Next Level', icon: '👍', hint: 'Show 👍 Thumbs Up to trigger Next Level' },
   open_palm: { label: 'Structural Scan', icon: '🖐️', hint: 'Gemini 3 Flash identifies building weak-points' },
   pointing: { label: 'Air Pointing', icon: '☝️', hint: 'Point to select levels or reset targets' }
 };
@@ -122,6 +122,7 @@ const AngryBirdsSlingshot: React.FC = () => {
   const levelClearedRef = useRef<boolean>(false);
   const gameOverRef = useRef<boolean>(false);
   const hasShotFired = useRef<boolean>(false);
+  const nextLevelRef = useRef<() => void>(() => {});
 
   // React State
   const [loading, setLoading] = useState(true);
@@ -781,16 +782,13 @@ const AngryBirdsSlingshot: React.FC = () => {
           const pos = getGesturePos();
           addFloatingText('✌️ TRIPLE SPLIT ARMED!', pos.x, pos.y, '#039be5', 1.3);
         }
-        // Thumbs Up -> Cycle Birds
-        else if (detectedResult.gesture === 'thumbs_up' && classifier.canTrigger('thumbs_up', 700)) {
-          const roster: BirdType[] = ['red', 'speed', 'bomb', 'split', 'terence'];
-          const nextIdx = (roster.indexOf(currentBirdType.current) + 1) % roster.length;
-          const nextBird = roster[nextIdx];
-          setSelectedBird(nextBird);
-          currentBirdType.current = nextBird;
+        // Thumbs Up -> Trigger Next Level
+        else if (detectedResult.gesture === 'thumbs_up' && classifier.canTrigger('thumbs_up', 1400)) {
           sound.playGestureActivate('thumbs_up');
           const pos = getGesturePos();
-          addFloatingText(`Bird: ${BIRD_CONFIG[nextBird].label.toUpperCase()}`, pos.x, pos.y, BIRD_CONFIG[nextBird].color);
+          const targetLvl = levelRef.current >= 4 ? 1 : levelRef.current + 1;
+          addFloatingText(`👍 ADVANCING TO LEVEL ${targetLvl}!`, pos.x, pos.y, '#ffd54f', 1.4);
+          nextLevelRef.current();
         }
         // Open Palm -> Gemini Structural Weak-Point Scan
         else if (detectedResult.gesture === 'open_palm' && classifier.canTrigger('open_palm', 2000)) {
@@ -1316,6 +1314,7 @@ const AngryBirdsSlingshot: React.FC = () => {
     const nxt = levelRef.current >= 4 ? 1 : levelRef.current + 1;
     switchLevel(nxt);
   };
+  nextLevelRef.current = nextLevel;
 
   const resetCurrentLevel = () => {
     switchLevel(levelRef.current);
@@ -1503,9 +1502,16 @@ const AngryBirdsSlingshot: React.FC = () => {
                   onClick={nextLevel}
                   className="px-6 py-2.5 rounded-full bg-[#fbc02d] hover:bg-[#f9a825] text-black font-extrabold text-xs flex items-center gap-2 shadow-lg"
                 >
+                  <span className="text-sm">👍</span>
                   <span>{level >= 4 ? 'Loop to Level 1' : 'Next Level'}</span>
                   <ChevronRight className="w-4 h-4" />
                 </button>
+              </div>
+
+              {/* Hand Gesture Hint to Advance */}
+              <div className="mt-4 pt-3 border-t border-white/10 flex items-center justify-center gap-1.5 text-xs text-[#fbc02d] font-semibold animate-pulse">
+                <span>👍</span>
+                <span>Show Thumbs Up to Camera to Advance!</span>
               </div>
             </div>
           </div>
@@ -1566,8 +1572,8 @@ const AngryBirdsSlingshot: React.FC = () => {
               <div className="flex items-start gap-2.5">
                 <span className="text-xl">👍</span>
                 <div>
-                  <p className="font-bold text-[#fbc02d]">Thumbs Up (Cycle Bird)</p>
-                  <p className="text-gray-400">Cycles through Red, Yellow Speed, Black Bomb, Blue Split, and Big Terence.</p>
+                  <p className="font-bold text-[#fbc02d]">Thumbs Up (Next Level Trigger)</p>
+                  <p className="text-gray-400">Shows thumbs up to immediately trigger and advance to the next level.</p>
                 </div>
               </div>
               <div className="flex items-start gap-2.5">
