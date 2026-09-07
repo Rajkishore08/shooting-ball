@@ -74,11 +74,17 @@ export interface FlyingBird {
 
 const GRAVITY = 0.38;
 const GROUND_OFFSET = 70;
-const SLINGSHOT_X = 175;
 const MAX_DRAG = 145;
 const PINCH_GRAB_DIST = 0.065;
 const PINCH_HOLD_DIST = 0.075;
 const MIN_FIRE_DRAG = 25;
+
+// Dynamic responsive positioning: Moves pole to comfortable mid-left area so webcam easily tracks hand
+const getSlingshotPos = (width: number, height: number): Point => {
+  const sx = Math.max(140, Math.min(Math.round(width * 0.35), 450));
+  const sy = height < 550 ? Math.max(140, height - 160) : Math.max(180, height - 230);
+  return { x: sx, y: sy };
+};
 
 const BIRD_CONFIG: Record<BirdType, { label: string, color: string, icon: string, desc: string, power: number, radius: number }> = {
   red:     { label: 'Red Leader',   color: '#e53935', icon: '🔴', desc: 'Heavy, balanced kinetic impact', power: 1.0, radius: 18 },
@@ -104,9 +110,10 @@ const AngryBirdsSlingshot: React.FC = () => {
   const gameContainerRef = useRef<HTMLDivElement>(null);
 
   // Slingshot State Refs
-  const anchorPos = useRef<Point>({ x: SLINGSHOT_X, y: 0 });
-  const pullPos = useRef<Point>({ x: SLINGSHOT_X, y: 0 });
+  const anchorPos = useRef<Point>({ x: 280, y: 0 });
+  const pullPos = useRef<Point>({ x: 280, y: 0 });
   const isPinching = useRef<boolean>(false);
+  const isTouchDragging = useRef<boolean>(false);
   const currentBirdType = useRef<BirdType>('red');
   const birdsRemaining = useRef<number>(4);
   const flyingBirds = useRef<FlyingBird[]>([]);
@@ -180,7 +187,7 @@ const AngryBirdsSlingshot: React.FC = () => {
   // --- 4 EXPANDED HANDCRAFTED LEVELS ---
   const loadLevel = useCallback((lvl: number, canvasWidth: number, canvasHeight: number) => {
     const groundY = canvasHeight - GROUND_OFFSET;
-    const fortressX = canvasWidth * 0.68;
+    const fortressX = Math.max(canvasWidth * 0.65, Math.min(canvasWidth * 0.78, canvasWidth - 140));
 
     flyingBirds.current = [];
     particles.current = [];
@@ -684,7 +691,7 @@ const AngryBirdsSlingshot: React.FC = () => {
     canvas.width = container.clientWidth;
     canvas.height = container.clientHeight;
 
-    anchorPos.current = { x: SLINGSHOT_X, y: canvas.height - 230 };
+    anchorPos.current = getSlingshotPos(canvas.width, canvas.height);
     pullPos.current = { ...anchorPos.current };
 
     loadLevel(levelRef.current, canvas.width, canvas.height);
@@ -698,7 +705,7 @@ const AngryBirdsSlingshot: React.FC = () => {
       if (canvas.width !== container.clientWidth || canvas.height !== container.clientHeight) {
         canvas.width = container.clientWidth;
         canvas.height = container.clientHeight;
-        anchorPos.current = { x: SLINGSHOT_X, y: canvas.height - 230 };
+        anchorPos.current = getSlingshotPos(canvas.width, canvas.height);
         if (!isPinching.current && flyingBirds.current.length === 0) {
           pullPos.current = { ...anchorPos.current };
         }
@@ -810,7 +817,7 @@ const AngryBirdsSlingshot: React.FC = () => {
       const canShoot = birdsRemaining.current > 0 && flyingBirds.current.length === 0 && !levelClearedRef.current && !gameOverRef.current;
 
       if (canShoot) {
-        if (handPos) {
+        if (!isTouchDragging.current && handPos) {
           lostHandFrames.current = 0;
 
           // 1. Not currently pinching: easily grab when pinching near the bird or slingshot
@@ -881,7 +888,7 @@ const AngryBirdsSlingshot: React.FC = () => {
               }
             }
           }
-        } else {
+        } else if (!isTouchDragging.current) {
           // Hand tracking briefly dropped: debounce before cancelling
           if (isPinching.current) {
             lostHandFrames.current += 1;
@@ -1356,21 +1363,110 @@ const AngryBirdsSlingshot: React.FC = () => {
     switchLevel(levelRef.current);
   };
 
-  return (
-    <div className="flex w-full h-screen bg-[#121212] overflow-hidden font-roboto text-[#e3e3e3]">
-      {/* MOBILE WARNING */}
-      <div className="fixed inset-0 z-[100] bg-[#121212] flex flex-col items-center justify-center p-8 text-center md:hidden">
-        <Monitor className="w-16 h-16 text-[#ef5350] mb-6 animate-pulse" />
-        <h2 className="text-2xl font-bold text-[#e3e3e3] mb-4">Desktop View Required</h2>
-        <p className="text-[#c4c7c5] max-w-md text-lg">
-          Please maximize on a desktop for webcam tracking and 2D physics.
-        </p>
-      </div>
+  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const canShoot = birdsRemaining.current > 0 && flyingBirds.current.length === 0 && !levelClearedRef.current && !gameOverRef.current;
+    if (!canShoot) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    // Canvas has CSS transform: scaleX(-1) applied for webcam mirroring
+    const visualX = e.clientX - rect.left;
+    const x = (rect.width - visualX) * (canvas.width / rect.width);
+    const y = (e.clientY - rect.top) * (canvas.height / rect.height);
 
+    const dToAnchor = Math.hypot(x - anchorPos.current.x, y - anchorPos.current.y);
+    const dToPull = Math.hypot(x - pullPos.current.x, y - pullPos.current.y);
+
+    if (dToAnchor < 110 || dToPull < 110) {
+      isTouchDragging.current = true;
+      isPinching.current = true;
+      try {
+        (e.target as HTMLElement).setPointerCapture(e.pointerId);
+      } catch (err) {}
+    }
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!isTouchDragging.current) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const visualX = e.clientX - rect.left;
+    const x = (rect.width - visualX) * (canvas.width / rect.width);
+    const y = (e.clientY - rect.top) * (canvas.height / rect.height);
+
+    pullPos.current = { x, y };
+    const dragDx = pullPos.current.x - anchorPos.current.x;
+    const dragDy = pullPos.current.y - anchorPos.current.y;
+    const dragDist = Math.hypot(dragDx, dragDy);
+
+    if (dragDist > MAX_DRAG) {
+      const angle = Math.atan2(dragDy, dragDx);
+      pullPos.current.x = anchorPos.current.x + Math.cos(angle) * MAX_DRAG;
+      pullPos.current.y = anchorPos.current.y + Math.sin(angle) * MAX_DRAG;
+    }
+
+    const pPct = Math.round(Math.min(100, (dragDist / MAX_DRAG) * 100));
+    setPullPowerPct(pPct);
+
+    if (dragDist > 20) {
+      sound.playStretch(dragDist / MAX_DRAG);
+    }
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!isTouchDragging.current) return;
+    isTouchDragging.current = false;
+    isPinching.current = false;
+    setPullPowerPct(0);
+    try {
+      (e.target as HTMLElement).releasePointerCapture(e.pointerId);
+    } catch (err) {}
+
+    const dx = anchorPos.current.x - pullPos.current.x;
+    const dy = anchorPos.current.y - pullPos.current.y;
+    const stretchDist = Math.hypot(dx, dy);
+
+    if (stretchDist >= MIN_FIRE_DRAG) {
+      const power = stretchDist * 0.165;
+      const angle = Math.atan2(dy, dx);
+      const birdType = currentBirdType.current;
+
+      sound.playBirdChirp(birdType);
+      hasShotFired.current = true;
+
+      flyingBirds.current.push({
+        x: anchorPos.current.x,
+        y: anchorPos.current.y,
+        vx: Math.cos(angle) * power,
+        vy: Math.sin(angle) * power,
+        radius: BIRD_CONFIG[birdType].radius,
+        type: birdType,
+        active: true,
+        startTime: performance.now()
+      });
+
+      birdsRemaining.current -= 1;
+      setBirdsLeft(birdsRemaining.current);
+      pullPos.current = { ...anchorPos.current };
+    } else {
+      pullPos.current = { ...anchorPos.current };
+    }
+  };
+
+  return (
+    <div className="flex w-full h-screen bg-[#121212] overflow-hidden font-roboto text-[#e3e3e3] select-none">
       {/* LEFT: Game Canvas */}
       <div ref={gameContainerRef} className="flex-1 relative h-full overflow-hidden">
         <video ref={videoRef} className="absolute hidden" playsInline />
-        <canvas ref={canvasRef} className="absolute inset-0" />
+        <canvas 
+          ref={canvasRef} 
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerUp}
+          className="absolute inset-0 touch-none cursor-grab active:cursor-grabbing" 
+        />
 
         {/* Loading */}
         {loading && (
@@ -1383,30 +1479,30 @@ const AngryBirdsSlingshot: React.FC = () => {
         )}
 
         {/* TOP-LEFT HUD: SCORE & LEVEL SELECTOR */}
-        <div className="absolute top-6 left-6 z-40 flex flex-col gap-3">
-          <div className="flex items-center gap-3">
-            <div className="bg-[#1e1e1e]/90 backdrop-blur-md px-5 py-3 rounded-[28px] border border-[#444746] shadow-2xl flex items-center gap-4">
-              <div className="bg-[#fbc02d]/20 p-2.5 rounded-full">
-                <Trophy className="w-5 h-5 text-[#fbc02d]" />
+        <div className="absolute top-3 left-3 sm:top-6 sm:left-6 z-40 flex flex-col gap-2 sm:gap-3 pointer-events-auto">
+          <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
+            <div className="bg-[#1e1e1e]/90 backdrop-blur-md px-3 sm:px-5 py-2 sm:py-3 rounded-[24px] sm:rounded-[28px] border border-[#444746] shadow-2xl flex items-center gap-2.5 sm:gap-4">
+              <div className="bg-[#fbc02d]/20 p-2 sm:p-2.5 rounded-full">
+                <Trophy className="w-4 h-4 sm:w-5 sm:h-5 text-[#fbc02d]" />
               </div>
               <div>
-                <p className="text-[10px] text-[#c4c7c5] uppercase tracking-wider font-semibold">Level {level} Score</p>
-                <p className="text-2xl font-bold text-white leading-none">{score.toLocaleString()}</p>
+                <p className="text-[9px] sm:text-[10px] text-[#c4c7c5] uppercase tracking-wider font-semibold">Lvl {level}</p>
+                <p className="text-lg sm:text-2xl font-bold text-white leading-none">{score.toLocaleString()}</p>
               </div>
             </div>
 
-            <div className="bg-[#1e1e1e]/90 backdrop-blur-md px-4 py-3 rounded-full border border-[#444746] flex items-center gap-2 text-xs font-bold text-white">
-              <span>Birds:</span>
+            <div className="bg-[#1e1e1e]/90 backdrop-blur-md px-3 sm:px-4 py-2 sm:py-3 rounded-full border border-[#444746] flex items-center gap-1.5 sm:gap-2 text-xs font-bold text-white">
+              <span className="hidden sm:inline">Birds:</span>
               <div className="flex gap-1">
                 {Array.from({ length: birdsLeft }).map((_, idx) => (
-                  <span key={idx} className="text-base">{BIRD_CONFIG[selectedBird].icon}</span>
+                  <span key={idx} className="text-sm sm:text-base">{BIRD_CONFIG[selectedBird].icon}</span>
                 ))}
               </div>
             </div>
 
             <button
               onClick={resetCurrentLevel}
-              className="bg-[#1e1e1e]/90 backdrop-blur-md p-3.5 rounded-full border border-[#444746] hover:bg-[#2e2e2e] transition shadow-lg text-[#c4c7c5] hover:text-white"
+              className="bg-[#1e1e1e]/90 backdrop-blur-md p-2.5 sm:p-3.5 rounded-full border border-[#444746] hover:bg-[#2e2e2e] transition shadow-lg text-[#c4c7c5] hover:text-white"
               title="Restart Level"
             >
               <RotateCcw className="w-4 h-4" />
@@ -1414,7 +1510,7 @@ const AngryBirdsSlingshot: React.FC = () => {
 
             <button
               onClick={toggleMute}
-              className="bg-[#1e1e1e]/90 backdrop-blur-md p-3.5 rounded-full border border-[#444746] hover:bg-[#2e2e2e] transition shadow-lg text-[#c4c7c5] hover:text-white"
+              className="bg-[#1e1e1e]/90 backdrop-blur-md p-2.5 sm:p-3.5 rounded-full border border-[#444746] hover:bg-[#2e2e2e] transition shadow-lg text-[#c4c7c5] hover:text-white"
               title={isMuted ? 'Unmute' : 'Mute'}
             >
               {isMuted ? <VolumeX className="w-4 h-4 text-[#ef5350]" /> : <Volume2 className="w-4 h-4 text-[#66bb6a]" />}
@@ -1422,41 +1518,41 @@ const AngryBirdsSlingshot: React.FC = () => {
 
             <button
               onClick={() => setShowGestureGuide(!showGestureGuide)}
-              className="bg-[#1e1e1e]/90 backdrop-blur-md px-3.5 py-3 rounded-full border border-[#444746] hover:bg-[#2e2e2e] transition shadow-lg text-[#c4c7c5] hover:text-white flex items-center gap-1.5 text-xs font-semibold"
+              className="bg-[#1e1e1e]/90 backdrop-blur-md px-3 sm:px-3.5 py-2 sm:py-3 rounded-full border border-[#444746] hover:bg-[#2e2e2e] transition shadow-lg text-[#c4c7c5] hover:text-white flex items-center gap-1.5 text-xs font-semibold"
             >
               <HelpCircle className="w-4 h-4 text-[#fbc02d]" />
-              <span>Gestures</span>
+              <span className="hidden sm:inline">Gestures</span>
             </button>
           </div>
 
           {/* LEVEL SELECTOR PILLS (LEVELS 1-4) */}
-          <div className="flex items-center gap-2 bg-[#1e1e1e]/90 backdrop-blur-md p-1.5 rounded-full border border-[#444746] w-fit shadow-xl">
-            <span className="text-[10px] uppercase font-bold text-gray-400 px-2">Levels:</span>
+          <div className="flex items-center gap-1.5 sm:gap-2 bg-[#1e1e1e]/90 backdrop-blur-md p-1 sm:p-1.5 rounded-full border border-[#444746] w-fit shadow-xl">
+            <span className="text-[10px] uppercase font-bold text-gray-400 px-1.5 sm:px-2">Lvls:</span>
             {[1, 2, 3, 4].map(lvlNum => (
               <button
                 key={lvlNum}
                 onClick={() => switchLevel(lvlNum)}
-                className={`px-3 py-1 rounded-full text-xs font-bold transition-all ${
+                className={`px-2.5 sm:px-3 py-0.5 sm:py-1 rounded-full text-[11px] sm:text-xs font-bold transition-all ${
                   level === lvlNum 
                     ? 'bg-[#fbc02d] text-black shadow-md scale-105' 
                     : 'text-gray-400 hover:text-white hover:bg-[#333]'
                 }`}
               >
-                Level {lvlNum}
+                {lvlNum}
               </button>
             ))}
           </div>
         </div>
 
         {/* TOP-CENTER GESTURE BADGE */}
-        <div className="absolute top-6 left-1/2 -translate-x-1/2 z-40">
-          <div className="bg-[#1e1e1e]/95 backdrop-blur-md px-5 py-2.5 rounded-full border border-[#444746] shadow-2xl flex items-center gap-3">
-            <span className="text-xl">{GESTURE_LABELS[currentGesture]?.icon || '🖐️'}</span>
+        <div className="absolute top-3 sm:top-6 left-1/2 -translate-x-1/2 z-40 hidden md:block">
+          <div className="bg-[#1e1e1e]/95 backdrop-blur-md px-4 sm:px-5 py-2 sm:py-2.5 rounded-full border border-[#444746] shadow-2xl flex items-center gap-3">
+            <span className="text-lg sm:text-xl">{GESTURE_LABELS[currentGesture]?.icon || '🖐️'}</span>
             <div className="flex flex-col">
               <span className="text-xs font-bold uppercase tracking-wider text-white">
                 {GESTURE_LABELS[currentGesture]?.label || 'Ready'}
               </span>
-              <span className="text-[11px] text-[#9e9e9e] leading-none mt-0.5">
+              <span className="text-[11px] text-[#9e9e9e] leading-none mt-0.5 hidden lg:inline">
                 {GESTURE_LABELS[currentGesture]?.hint}
               </span>
             </div>
@@ -1467,7 +1563,11 @@ const AngryBirdsSlingshot: React.FC = () => {
         {pullPowerPct > 0 && (
           <div 
             className="absolute z-40 pointer-events-none flex flex-col items-center gap-1"
-            style={{ left: `${SLINGSHOT_X}px`, bottom: '260px', transform: 'translateX(-50%)' }}
+            style={{ 
+              left: `${canvasRef.current ? canvasRef.current.width - anchorPos.current.x : 350}px`, 
+              bottom: '260px', 
+              transform: 'translateX(-50%)' 
+            }}
           >
             <div className="bg-[#1e1e1e]/90 backdrop-blur-md px-3 py-1 rounded-full border border-[#fbc02d] flex items-center gap-1.5 shadow-lg">
               <Gauge className="w-3.5 h-3.5 text-[#fbc02d]" />

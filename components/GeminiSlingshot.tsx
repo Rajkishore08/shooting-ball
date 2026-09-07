@@ -103,6 +103,7 @@ const GeminiSlingshot: React.FC = () => {
   const ballPos = useRef<Point>({ x: 0, y: 0 });
   const anchorPos = useRef<Point>({ x: 0, y: 0 });
   const isPinching = useRef<boolean>(false);
+  const isTouchDragging = useRef<boolean>(false);
   const pinchStartTime = useRef<number>(0);
   const lostHandFrames = useRef<number>(0);
   const bubbles = useRef<Bubble[]>([]);
@@ -849,7 +850,7 @@ const GeminiSlingshot: React.FC = () => {
       const isShootingAllowed = !isLocked && projectiles.current.length === 0;
 
       if (isShootingAllowed) {
-        if (handPos) {
+        if (!isTouchDragging.current && handPos) {
           lostHandFrames.current = 0;
 
           // 1. Not currently pinching: easily grab when pinching near ammo ball or anchor
@@ -944,7 +945,7 @@ const GeminiSlingshot: React.FC = () => {
               }
             }
           }
-        } else {
+        } else if (!isTouchDragging.current) {
           // Hand tracking briefly dropped: debounce before cancelling
           if (isPinching.current) {
             lostHandFrames.current += 1;
@@ -1323,26 +1324,133 @@ const GeminiSlingshot: React.FC = () => {
     setIsMuted(muted);
   };
 
-  return (
-    <div className="flex w-full h-screen bg-[#121212] overflow-hidden font-roboto text-[#e3e3e3]">
-      
-      {/* MOBILE/TABLET BLOCKER OVERLAY */}
-      <div className="fixed inset-0 z-[100] bg-[#121212] flex flex-col items-center justify-center p-8 text-center md:hidden">
-        <Monitor className="w-16 h-16 text-[#ef5350] mb-6 animate-pulse" />
-        <h2 className="text-2xl font-bold text-[#e3e3e3] mb-4">Desktop View Required</h2>
-        <p className="text-[#c4c7c5] max-w-md text-lg leading-relaxed">
-          This experience requires a larger screen for the webcam tracking and game mechanics.
-        </p>
-        <div className="mt-8 flex items-center gap-2 text-sm text-[#757575] uppercase tracking-wider font-bold">
-          <div className="w-2 h-2 bg-[#42a5f5] rounded-full"></div>
-          Please maximize window
-        </div>
-      </div>
+  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const isShootingAllowed = !isAiThinkingRef.current && projectiles.current.length === 0;
+    if (!isShootingAllowed) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const visualX = e.clientX - rect.left;
+    const x = (rect.width - visualX) * (canvas.width / rect.width);
+    const y = (e.clientY - rect.top) * (canvas.height / rect.height);
 
+    const distToBall = Math.hypot(x - ballPos.current.x, y - ballPos.current.y);
+    const distToAnchor = Math.hypot(x - anchorPos.current.x, y - anchorPos.current.y);
+
+    if (distToBall < 110 || distToAnchor < 110) {
+      isTouchDragging.current = true;
+      isPinching.current = true;
+      try {
+        (e.target as HTMLElement).setPointerCapture(e.pointerId);
+      } catch (err) {}
+    }
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!isTouchDragging.current) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const visualX = e.clientX - rect.left;
+    const x = (rect.width - visualX) * (canvas.width / rect.width);
+    const y = (e.clientY - rect.top) * (canvas.height / rect.height);
+
+    ballPos.current = { x, y };
+    const dragDx = ballPos.current.x - anchorPos.current.x;
+    const dragDy = ballPos.current.y - anchorPos.current.y;
+    const dragDist = Math.hypot(dragDx, dragDy);
+
+    if (dragDist > MAX_DRAG_DIST) {
+      const angle = Math.atan2(dragDy, dragDx);
+      ballPos.current.x = anchorPos.current.x + Math.cos(angle) * MAX_DRAG_DIST;
+      ballPos.current.y = anchorPos.current.y + Math.sin(angle) * MAX_DRAG_DIST;
+    }
+
+    if (dragDist > 20) {
+      sound.playStretch(dragDist / MAX_DRAG_DIST);
+    }
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!isTouchDragging.current) return;
+    isTouchDragging.current = false;
+    isPinching.current = false;
+    try {
+      (e.target as HTMLElement).releasePointerCapture(e.pointerId);
+    } catch (err) {}
+
+    const dx = anchorPos.current.x - ballPos.current.x;
+    const dy = anchorPos.current.y - ballPos.current.y;
+    const stretchDist = Math.hypot(dx, dy);
+
+    if (stretchDist >= MIN_FIRE_DRAG) {
+      const powerRatio = Math.min(stretchDist / MAX_DRAG_DIST, 1.0);
+      const velocityMultiplier = MIN_FORCE_MULT + (MAX_FORCE_MULT - MIN_FORCE_MULT) * (powerRatio * powerRatio);
+      const baseVx = dx * velocityMultiplier;
+      const baseVy = dy * velocityMultiplier;
+
+      sound.playLaunch(activeShotTypeRef.current);
+
+      if (activeShotTypeRef.current === 'triple') {
+        const spreadAngle = 0.22;
+        const speed = Math.hypot(baseVx, baseVy);
+        const baseAngle = Math.atan2(baseVy, baseVx);
+
+        [-spreadAngle, 0, spreadAngle].forEach((offset) => {
+          const angle = baseAngle + offset;
+          projectiles.current.push({
+            x: anchorPos.current.x,
+            y: anchorPos.current.y,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed,
+            color: selectedColorRef.current,
+            shotType: 'triple',
+            radius: BUBBLE_RADIUS,
+            startTime: performance.now(),
+            active: true
+          });
+        });
+
+        setActiveShotType('normal');
+        activeShotTypeRef.current = 'normal';
+      } else {
+        projectiles.current.push({
+          x: anchorPos.current.x,
+          y: anchorPos.current.y,
+          vx: baseVx,
+          vy: baseVy,
+          color: selectedColorRef.current,
+          shotType: activeShotTypeRef.current,
+          radius: BUBBLE_RADIUS,
+          startTime: performance.now(),
+          active: true
+        });
+
+        if (activeShotTypeRef.current === 'bomb') {
+          setActiveShotType('normal');
+          activeShotTypeRef.current = 'normal';
+        }
+      }
+
+      ballPos.current = { ...anchorPos.current };
+    } else {
+      ballPos.current = { ...anchorPos.current };
+    }
+  };
+
+  return (
+    <div className="flex w-full h-screen bg-[#121212] overflow-hidden font-roboto text-[#e3e3e3] select-none">
       {/* LEFT: Game Area */}
       <div ref={gameContainerRef} className="flex-1 relative h-full overflow-hidden">
         <video ref={videoRef} className="absolute hidden" playsInline />
-        <canvas ref={canvasRef} className="absolute inset-0" />
+        <canvas 
+          ref={canvasRef} 
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerUp}
+          className="absolute inset-0 touch-none cursor-grab active:cursor-grabbing" 
+        />
 
         {/* Loading Overlay */}
         {loading && (
@@ -1366,39 +1474,39 @@ const GeminiSlingshot: React.FC = () => {
         )}
 
         {/* TOP-LEFT HUD: Score Card & Mute Toggle */}
-        <div className="absolute top-6 left-6 z-40 flex items-center gap-3">
-          <div className="bg-[#1e1e1e]/90 backdrop-blur-md p-4 rounded-[28px] border border-[#444746] shadow-2xl flex items-center gap-4 min-w-[180px]">
-            <div className="bg-[#42a5f5]/20 p-3 rounded-full">
-              <Trophy className="w-6 h-6 text-[#42a5f5]" />
+        <div className="absolute top-3 left-3 sm:top-6 sm:left-6 z-40 flex items-center gap-2 sm:gap-3 flex-wrap pointer-events-auto">
+          <div className="bg-[#1e1e1e]/90 backdrop-blur-md p-2.5 sm:p-4 rounded-[20px] sm:rounded-[28px] border border-[#444746] shadow-2xl flex items-center gap-2.5 sm:gap-4 min-w-[130px] sm:min-w-[180px]">
+            <div className="bg-[#42a5f5]/20 p-2 sm:p-3 rounded-full">
+              <Trophy className="w-4 h-4 sm:w-6 sm:h-6 text-[#42a5f5]" />
             </div>
             <div>
-              <p className="text-xs text-[#c4c7c5] uppercase tracking-wider font-medium">Score</p>
-              <p className="text-3xl font-bold text-white">{score.toLocaleString()}</p>
+              <p className="text-[10px] sm:text-xs text-[#c4c7c5] uppercase tracking-wider font-medium">Score</p>
+              <p className="text-xl sm:text-3xl font-bold text-white leading-tight">{score.toLocaleString()}</p>
             </div>
           </div>
 
           <button
             onClick={toggleSoundMute}
-            className="bg-[#1e1e1e]/90 backdrop-blur-md p-3.5 rounded-full border border-[#444746] hover:bg-[#2e2e2e] transition shadow-lg text-[#c4c7c5] hover:text-white"
+            className="bg-[#1e1e1e]/90 backdrop-blur-md p-2.5 sm:p-3.5 rounded-full border border-[#444746] hover:bg-[#2e2e2e] transition shadow-lg text-[#c4c7c5] hover:text-white"
             title={isMuted ? 'Unmute Audio' : 'Mute Audio'}
           >
-            {isMuted ? <VolumeX className="w-5 h-5 text-[#ef5350]" /> : <Volume2 className="w-5 h-5 text-[#66bb6a]" />}
+            {isMuted ? <VolumeX className="w-4 h-4 sm:w-5 sm:h-5 text-[#ef5350]" /> : <Volume2 className="w-4 h-4 sm:w-5 sm:h-5 text-[#66bb6a]" />}
           </button>
 
           <button
             onClick={() => setShowGestureGuide(!showGestureGuide)}
-            className="bg-[#1e1e1e]/90 backdrop-blur-md px-3.5 py-3 rounded-full border border-[#444746] hover:bg-[#2e2e2e] transition shadow-lg text-[#c4c7c5] hover:text-white flex items-center gap-2 text-xs font-semibold"
+            className="bg-[#1e1e1e]/90 backdrop-blur-md px-3 sm:px-3.5 py-2 sm:py-3 rounded-full border border-[#444746] hover:bg-[#2e2e2e] transition shadow-lg text-[#c4c7c5] hover:text-white flex items-center gap-1.5 sm:gap-2 text-xs font-semibold"
             title="Hand Gesture Guide"
           >
             <HelpCircle className="w-4 h-4 text-[#a8c7fa]" />
-            <span>Gestures</span>
+            <span className="hidden sm:inline">Gestures</span>
           </button>
         </div>
 
         {/* TOP-CENTER HUD: Active Hand Gesture & Power-Up Badge */}
-        <div className="absolute top-6 left-1/2 -translate-x-1/2 z-40">
-          <div className="bg-[#1e1e1e]/95 backdrop-blur-md px-5 py-2.5 rounded-full border border-[#444746] shadow-2xl flex items-center gap-3">
-            <span className="text-xl">{GESTURE_LABELS[currentGesture]?.icon || '🖐️'}</span>
+        <div className="absolute top-3 sm:top-6 left-1/2 -translate-x-1/2 z-40 hidden md:block">
+          <div className="bg-[#1e1e1e]/95 backdrop-blur-md px-4 sm:px-5 py-2 sm:py-2.5 rounded-full border border-[#444746] shadow-2xl flex items-center gap-3">
+            <span className="text-lg sm:text-xl">{GESTURE_LABELS[currentGesture]?.icon || '🖐️'}</span>
             <div className="flex flex-col">
               <div className="flex items-center gap-2">
                 <span className="text-xs font-bold uppercase tracking-wider text-white">
@@ -1412,7 +1520,7 @@ const GeminiSlingshot: React.FC = () => {
                   </span>
                 )}
               </div>
-              <span className="text-[11px] text-[#9e9e9e] leading-none mt-0.5">
+              <span className="text-[11px] text-[#9e9e9e] leading-none mt-0.5 hidden lg:inline">
                 {GESTURE_LABELS[currentGesture]?.hint}
               </span>
             </div>
