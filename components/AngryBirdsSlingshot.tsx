@@ -76,11 +76,9 @@ const GRAVITY = 0.38;
 const GROUND_OFFSET = 70;
 const SLINGSHOT_X = 175;
 const MAX_DRAG = 145;
-const PINCH_GRAB_DIST = 0.055;
-const PINCH_HOLD_DIST = 0.080;
-const PINCH_RELEASE_DIST = 0.088;
-const MIN_FIRE_DRAG = 45;
-const MIN_PINCH_HOLD_MS = 140;
+const PINCH_GRAB_DIST = 0.065;
+const PINCH_HOLD_DIST = 0.075;
+const MIN_FIRE_DRAG = 25;
 
 const BIRD_CONFIG: Record<BirdType, { label: string, color: string, icon: string, desc: string, power: number, radius: number }> = {
   red:     { label: 'Red Leader',   color: '#e53935', icon: '🔴', desc: 'Heavy, balanced kinetic impact', power: 1.0, radius: 18 },
@@ -815,17 +813,17 @@ const AngryBirdsSlingshot: React.FC = () => {
         if (handPos) {
           lostHandFrames.current = 0;
 
-          // 1. Not currently pinching: grab only when pinching tightly near the bird/slingshot
+          // 1. Not currently pinching: easily grab when pinching near the bird or slingshot
           if (!isPinching.current) {
             const dToPull = Math.hypot(handPos.x - pullPos.current.x, handPos.y - pullPos.current.y);
             const dToAnchor = Math.hypot(handPos.x - anchorPos.current.x, handPos.y - anchorPos.current.y);
-            if (pinchDist < PINCH_GRAB_DIST && (dToPull < 70 || dToAnchor < 70)) {
+            if (pinchDist < PINCH_GRAB_DIST && (dToPull < 85 || dToAnchor < 85)) {
               isPinching.current = true;
               pinchStartTime.current = performance.now();
             }
           }
 
-          // 2. Currently pinching: drag while pinch is held within generous HOLD threshold
+          // 2. Currently pinching: drag while pinch is held, release to fire
           if (isPinching.current) {
             if (pinchDist < PINCH_HOLD_DIST) {
               pullPos.current = { x: handPos.x, y: handPos.y };
@@ -842,12 +840,11 @@ const AngryBirdsSlingshot: React.FC = () => {
               const pPct = Math.round(Math.min(100, (dragDist / MAX_DRAG) * 100));
               setPullPowerPct(pPct);
 
-              if (dragDist > 30) {
+              if (dragDist > 20) {
                 sound.playStretch(dragDist / MAX_DRAG);
               }
-            } else if (pinchDist >= PINCH_RELEASE_DIST) {
-              // Deliberate pinch release
-              const holdTime = performance.now() - pinchStartTime.current;
+            } else {
+              // User opened fingers: immediately release and trigger!
               const dx = anchorPos.current.x - pullPos.current.x;
               const dy = anchorPos.current.y - pullPos.current.y;
               const stretchDist = Math.hypot(dx, dy);
@@ -855,8 +852,8 @@ const AngryBirdsSlingshot: React.FC = () => {
               isPinching.current = false;
               setPullPowerPct(0);
 
-              // ONLY fire if genuinely dragged beyond MIN_FIRE_DRAG (45px) and held for MIN_PINCH_HOLD_MS
-              if (stretchDist >= MIN_FIRE_DRAG && holdTime >= MIN_PINCH_HOLD_MS) {
+              // Easy and responsive to trigger: once dragged at least 25px, fire!
+              if (stretchDist >= MIN_FIRE_DRAG) {
                 const power = stretchDist * 0.165;
                 const angle = Math.atan2(dy, dx);
                 const birdType = currentBirdType.current;
@@ -879,7 +876,7 @@ const AngryBirdsSlingshot: React.FC = () => {
                 setBirdsLeft(birdsRemaining.current);
                 pullPos.current = { ...anchorPos.current };
               } else {
-                // Drag was too small or accidental flick: cancel smoothly without consuming bird
+                // Not dragged far enough: snap back cleanly
                 pullPos.current = { ...anchorPos.current };
               }
             }
@@ -1625,112 +1622,26 @@ const AngryBirdsSlingshot: React.FC = () => {
             </div>
           </div>
         )}
-      </div>
-
-      {/* RIGHT: Gemini Structural Telemetry Panel */}
-      <div className="w-[380px] bg-[#1e1e1e] border-l border-[#444746] flex flex-col h-full overflow-hidden shadow-2xl">
-        <div className="p-5 border-b-4 border-[#fbc02d] bg-[#252525] flex flex-col gap-2">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <BrainCircuit className="w-5 h-5 text-[#fbc02d]" />
-              <h2 className="font-bold text-sm tracking-widest uppercase text-[#fbc02d]">
-                Demolition Tactical AI
-              </h2>
-            </div>
-            {isAiThinking && <Loader2 className="w-4 h-4 animate-spin text-white/50" />}
-          </div>
-
-          <p className="text-[#e3e3e3] text-sm leading-relaxed font-bold">
-            {aiHint}
-          </p>
-
-          {aiRationale && (
-            <div className="flex gap-2 mt-1">
-              <p className="text-[#fbc02d] text-xs italic opacity-90 leading-tight">
-                {aiRationale}
-              </p>
-            </div>
-          )}
-        </div>
-
-        <div className="p-3 border-b border-[#444746] bg-[#1e1e1e] flex items-center justify-between text-[#757575]">
-          <div className="flex items-center gap-2">
-            <Terminal className="w-4 h-4" />
-            <span className="text-[10px] font-bold uppercase tracking-wider">Demolition Physics Engine</span>
-          </div>
-          <span className="text-[10px] font-mono text-[#66bb6a] flex items-center gap-1">
-            <CheckCircle2 className="w-3 h-3" /> 60 FPS
-          </span>
-        </div>
-
-        <div className="flex-1 overflow-y-auto p-4 space-y-5">
-          {/* Hand Pose Telemetry */}
-          <div>
-            <div className="flex items-center gap-2 mb-2 text-[#c4c7c5] text-xs font-bold uppercase tracking-wider">
-              <Hand className="w-3 h-3" /> Hand Pose Telemetry
-            </div>
-            <div className="bg-[#2a2a2a] p-3 rounded-lg border border-[#444746] grid grid-cols-2 gap-2 text-xs">
-              <div>
-                <span className="text-gray-500 text-[10px] uppercase block">Gesture</span>
-                <span className="font-bold text-white uppercase">{currentGesture}</span>
+        {/* TOP-RIGHT FLOATING TACTICAL AI ADVICE */}
+        {aiHint && (
+          <div className="absolute top-6 right-6 z-40 max-w-xs xl:max-w-sm">
+            <div className="bg-[#1e1e1e]/90 backdrop-blur-md px-4 py-2.5 rounded-2xl border border-[#fbc02d]/70 shadow-2xl flex items-start gap-2.5">
+              <div className="bg-[#fbc02d]/20 p-1.5 rounded-xl shrink-0 mt-0.5">
+                <BrainCircuit className="w-4 h-4 text-[#fbc02d]" />
               </div>
-              <div>
-                <span className="text-gray-500 text-[10px] uppercase block">Armed Bird</span>
-                <span className="font-bold uppercase text-[#fbc02d]">{selectedBird}</span>
+              <div className="flex flex-col">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#fbc02d]">Gemini Tactical AI</span>
+                  {isAiThinking && <Loader2 className="w-3 h-3 animate-spin text-[#fbc02d]" />}
+                </div>
+                <p className="text-xs text-white font-medium leading-tight mt-0.5">{aiHint}</p>
+                {aiRationale && (
+                  <p className="text-[10px] text-gray-400 italic mt-0.5">{aiRationale}</p>
+                )}
               </div>
             </div>
           </div>
-
-          {/* Vision Input */}
-          {debugInfo?.screenshotBase64 && (
-            <div>
-              <div className="flex items-center gap-2 mb-2 text-[#c4c7c5] text-xs font-bold uppercase tracking-wider">
-                <Eye className="w-3 h-3" /> Vision Input to Gemini
-              </div>
-              <div className="rounded-lg overflow-hidden border border-[#444746] bg-black/50 relative group">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={debugInfo.screenshotBase64} alt="AI Vision" className="w-full h-auto opacity-80 group-hover:opacity-100 transition-opacity" />
-                <div className="absolute bottom-0 left-0 right-0 bg-black/70 p-1 text-[10px] text-center text-gray-400 font-mono">
-                  Sent to gemini-3-flash
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* AI Metrics */}
-          {debugInfo && (
-            <div>
-              <div className="flex items-center gap-2 mb-2 text-[#c4c7c5] text-xs font-bold uppercase tracking-wider">
-                <BrainCircuit className="w-3 h-3" /> Analysis Metrics
-              </div>
-              <div className="grid grid-cols-2 gap-2 mb-3">
-                <div className="bg-[#2a2a2a] p-2 rounded border border-[#444746]">
-                  <p className="text-[10px] text-gray-500 mb-1">Latency</p>
-                  <p className="text-[#fbc02d] font-mono font-bold">{debugInfo.latency}ms</p>
-                </div>
-                <div className="bg-[#2a2a2a] p-2 rounded border border-[#444746]">
-                  <p className="text-[10px] text-gray-500 mb-1">Pigs Remaining</p>
-                  <p className="text-[#66bb6a] font-mono font-bold">
-                    {pigs.current.filter(p => p.alive).length}
-                  </p>
-                </div>
-              </div>
-
-              {debugInfo.rawResponse && (
-                <div>
-                  <p className="text-[10px] text-gray-500 mb-1">Raw Directive</p>
-                  <div className="bg-[#121212] p-3 rounded-lg border border-[#444746] font-mono text-[11px] text-[#fbc02d] max-h-36 overflow-y-auto whitespace-pre-wrap">
-                    {debugInfo.rawResponse}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-
-        <div className="p-3 bg-[#252525] border-t border-[#444746] text-center">
-          <p className="text-[10px] text-gray-500 font-medium">Angry Birds AR • Powered by Google Gemini 3 Flash</p>
-        </div>
+        )}
       </div>
     </div>
   );

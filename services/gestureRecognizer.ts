@@ -80,10 +80,10 @@ export class GestureClassifier {
     let rawGesture: GestureType = 'idle';
     let confidence = 0.8;
 
-    // 1. Pinch Detection (Thumb & Index tips very close)
-    if (pinchDist < 0.055) {
+    // 1. Pinch Detection (Thumb & Index tips close)
+    if (pinchDist < 0.065) {
       rawGesture = 'pinch';
-      confidence = 1 - (pinchDist / 0.055);
+      confidence = 1 - (pinchDist / 0.065);
     }
     // 2. Peace / V-Sign (Index & Middle extended, Ring & Pinky closed)
     else if (isIndexExtended && isMiddleExtended && !isRingExtended && !isPinkyExtended && pinchDist > 0.07) {

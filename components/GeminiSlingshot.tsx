@@ -41,11 +41,9 @@ import {
   CheckCircle2
 } from 'lucide-react';
 
-const PINCH_GRAB_DIST = 0.055;
-const PINCH_HOLD_DIST = 0.080;
-const PINCH_RELEASE_DIST = 0.088;
-const MIN_FIRE_DRAG = 45;
-const MIN_PINCH_HOLD_MS = 140;
+const PINCH_GRAB_DIST = 0.065;
+const PINCH_HOLD_DIST = 0.075;
+const MIN_FIRE_DRAG = 25;
 const GRAVITY = 0.0; 
 const FRICTION = 0.998; 
 
@@ -854,17 +852,17 @@ const GeminiSlingshot: React.FC = () => {
         if (handPos) {
           lostHandFrames.current = 0;
 
-          // 1. Not currently pinching: grab only when pinching tightly near the ammo ball/anchor
+          // 1. Not currently pinching: easily grab when pinching near ammo ball or anchor
           if (!isPinching.current) {
             const distToBall = Math.hypot(handPos.x - ballPos.current.x, handPos.y - ballPos.current.y);
             const distToAnchor = Math.hypot(handPos.x - anchorPos.current.x, handPos.y - anchorPos.current.y);
-            if (pinchDist < PINCH_GRAB_DIST && (distToBall < 70 || distToAnchor < 70)) {
+            if (pinchDist < PINCH_GRAB_DIST && (distToBall < 85 || distToAnchor < 85)) {
               isPinching.current = true;
               pinchStartTime.current = performance.now();
             }
           }
 
-          // 2. Currently pinching: update drag position as long as pinch is held within HOLD threshold
+          // 2. Currently pinching: update drag position as long as pinch is held, release to fire
           if (isPinching.current) {
             if (pinchDist < PINCH_HOLD_DIST) {
               ballPos.current = { x: handPos.x, y: handPos.y };
@@ -878,20 +876,19 @@ const GeminiSlingshot: React.FC = () => {
                 ballPos.current.y = anchorPos.current.y + Math.sin(angle) * MAX_DRAG_DIST;
               }
 
-              if (dragDist > 30) {
+              if (dragDist > 20) {
                 sound.playStretch(dragDist / MAX_DRAG_DIST);
               }
-            } else if (pinchDist >= PINCH_RELEASE_DIST) {
-              // Deliberate pinch release
-              const holdTime = performance.now() - pinchStartTime.current;
+            } else {
+              // User opened fingers: immediately release and trigger!
               const dx = anchorPos.current.x - ballPos.current.x;
               const dy = anchorPos.current.y - ballPos.current.y;
               const stretchDist = Math.hypot(dx, dy);
 
               isPinching.current = false;
 
-              // ONLY fire if genuinely dragged beyond MIN_FIRE_DRAG (45px) and held for MIN_PINCH_HOLD_MS
-              if (stretchDist >= MIN_FIRE_DRAG && holdTime >= MIN_PINCH_HOLD_MS) {
+              // Easy and responsive to trigger: once dragged at least 25px, fire!
+              if (stretchDist >= MIN_FIRE_DRAG) {
                 const powerRatio = Math.min(stretchDist / MAX_DRAG_DIST, 1.0);
                 const velocityMultiplier = MIN_FORCE_MULT + (MAX_FORCE_MULT - MIN_FORCE_MULT) * (powerRatio * powerRatio);
                 const baseVx = dx * velocityMultiplier;
@@ -942,7 +939,7 @@ const GeminiSlingshot: React.FC = () => {
 
                 ballPos.current = { ...anchorPos.current };
               } else {
-                // Drag was too small or accidental flick: cancel smoothly without firing
+                // Not dragged far enough: snap back cleanly
                 ballPos.current = { ...anchorPos.current };
               }
             }
@@ -1547,171 +1544,38 @@ const GeminiSlingshot: React.FC = () => {
             </div>
           </div>
         )}
-      </div>
 
-      {/* RIGHT: Gemini Tactical & Debug Panel */}
-      <div className="w-[380px] bg-[#1e1e1e] border-l border-[#444746] flex flex-col h-full overflow-hidden shadow-2xl">
-        
-        {/* FLASH STRATEGY SECTION */}
-        <div 
-          className="p-5 border-b-4 transition-colors duration-500 flex flex-col gap-2"
-          style={{ 
-            backgroundColor: '#252525',
-            borderColor: borderColor
-          }}
-        >
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <BrainCircuit className="w-5 h-5" style={{ color: borderColor }} />
-              <h2 className="font-bold text-sm tracking-widest uppercase" style={{ color: borderColor }}>
-                Flash Strategy
-              </h2>
-            </div>
-            {isAiThinking && <Loader2 className="w-4 h-4 animate-spin text-white/50" />}
-          </div>
-          
-          <p className="text-[#e3e3e3] text-sm leading-relaxed font-bold">
-            {aiHint}
-          </p>
-          
-          {aiRationale && (
-            <div className="flex gap-2 mt-1">
-              <Lightbulb className="w-4 h-4 text-[#a8c7fa] shrink-0 mt-0.5" />
-              <p className="text-[#a8c7fa] text-xs italic opacity-90 leading-tight">
-                {aiRationale}
-              </p>
-            </div>
-          )}
-          
-          {aiRecommendedColor && (
-            <div className="flex items-center gap-2 mt-3 bg-black/20 p-2 rounded">
-              <Target className="w-4 h-4 text-gray-400" />
-              <span className="text-xs text-gray-400 uppercase tracking-wide">Rec. Color:</span>
-              <span className="text-xs font-bold uppercase" style={{ color: COLOR_CONFIG[aiRecommendedColor].hex }}>
-                {COLOR_CONFIG[aiRecommendedColor].label}
-              </span>
-            </div>
-          )}
-        </div>
-
-        {/* DEBUG HEADER */}
-        <div className="p-3 border-b border-[#444746] bg-[#1e1e1e] flex items-center justify-between text-[#757575]">
-          <div className="flex items-center gap-2">
-            <Terminal className="w-4 h-4" />
-            <span className="text-[10px] font-bold uppercase tracking-wider">Vision Engine & Telemetry</span>
-          </div>
-          <span className="text-[10px] font-mono text-[#66bb6a] flex items-center gap-1">
-            <CheckCircle2 className="w-3 h-3" /> 60 FPS
-          </span>
-        </div>
-        
-        <div className="flex-1 overflow-y-auto p-4 space-y-5">
-          
-          {/* Active Gesture Telemetry */}
-          <div>
-            <div className="flex items-center gap-2 mb-2 text-[#c4c7c5] text-xs font-bold uppercase tracking-wider">
-              <Hand className="w-3 h-3" /> Hand Pose Telemetry
-            </div>
-            <div className="bg-[#2a2a2a] p-3 rounded-lg border border-[#444746] grid grid-cols-2 gap-2 text-xs">
-              <div>
-                <span className="text-gray-500 text-[10px] uppercase block">Gesture</span>
-                <span className="font-bold text-white uppercase">{currentGesture}</span>
+        {/* TOP-RIGHT FLOATING FLASH STRATEGY PILL */}
+        {aiHint && (
+          <div className="absolute top-6 right-6 z-40 max-w-xs xl:max-w-sm">
+            <div 
+              className="bg-[#1e1e1e]/90 backdrop-blur-md px-4 py-2.5 rounded-2xl border shadow-2xl flex items-start gap-2.5"
+              style={{ borderColor: borderColor }}
+            >
+              <div className="p-1.5 rounded-xl shrink-0 mt-0.5" style={{ backgroundColor: `${borderColor}20` }}>
+                <BrainCircuit className="w-4 h-4" style={{ color: borderColor }} />
               </div>
-              <div>
-                <span className="text-gray-500 text-[10px] uppercase block">Armed Power-up</span>
-                <span className={`font-bold uppercase ${activeShotType !== 'normal' ? 'text-[#ff9800]' : 'text-gray-400'}`}>
-                  {activeShotType}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {/* Status Section */}
-          <div>
-            <div className="flex items-center gap-2 mb-2 text-[#c4c7c5] text-xs font-bold uppercase tracking-wider">
-              <BrainCircuit className="w-3 h-3" /> Gemini 3 Flash Status
-            </div>
-            <div className={`p-3 rounded-lg border ${isAiThinking ? 'bg-[#a8c7fa]/10 border-[#a8c7fa]/30 text-[#a8c7fa]' : 'bg-[#444746]/20 border-[#444746]/50 text-[#c4c7c5]'}`}>
-              <div className="flex items-center gap-2">
-                <div className={`w-2 h-2 rounded-full ${isAiThinking ? 'bg-[#a8c7fa] animate-pulse' : 'bg-[#66bb6a]'}`} />
-                <span className="text-sm font-mono">{isAiThinking ? 'Analyzing Board Frame...' : 'Ready / Standing By'}</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Vision Input */}
-          {debugInfo?.screenshotBase64 && (
-            <div>
-              <div className="flex items-center gap-2 mb-2 text-[#c4c7c5] text-xs font-bold uppercase tracking-wider">
-                <Eye className="w-3 h-3" /> Vision Input
-              </div>
-              <div className="rounded-lg overflow-hidden border border-[#444746] bg-black/50 relative group">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={debugInfo.screenshotBase64} alt="AI Vision" className="w-full h-auto opacity-80 group-hover:opacity-100 transition-opacity" />
-                <div className="absolute bottom-0 left-0 right-0 bg-black/70 p-1 text-[10px] text-center text-gray-400 font-mono">
-                  Sent to gemini-3-flash
+              <div className="flex flex-col">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wider" style={{ color: borderColor }}>Flash Strategy</span>
+                  {isAiThinking && <Loader2 className="w-3 h-3 animate-spin text-white/50" />}
                 </div>
-              </div>
-            </div>
-          )}
-
-          {/* Prompt Context */}
-          {debugInfo?.promptContext && (
-            <div>
-              <div className="flex items-center gap-2 mb-2 text-[#c4c7c5] text-xs font-bold uppercase tracking-wider">
-                <Terminal className="w-3 h-3" /> Prompt Context
-              </div>
-              <div className="bg-[#121212] p-3 rounded-lg border border-[#444746] font-mono text-[10px] text-gray-400 h-28 overflow-y-auto whitespace-pre-wrap leading-tight">
-                {debugInfo.promptContext}
-              </div>
-            </div>
-          )}
-
-          {/* AI Output Stats */}
-          {debugInfo && (
-            <div>
-              <div className="flex items-center gap-2 mb-2 text-[#c4c7c5] text-xs font-bold uppercase tracking-wider">
-                <BrainCircuit className="w-3 h-3" /> AI Metrics
-              </div>
-              
-              <div className="grid grid-cols-2 gap-2 mb-3">
-                <div className="bg-[#2a2a2a] p-2 rounded border border-[#444746]">
-                  <p className="text-[10px] text-gray-500 mb-1">Latency</p>
-                  <div className="flex items-center gap-1 text-[#a8c7fa] font-mono font-bold">
-                    {debugInfo.latency}ms
+                <p className="text-xs text-white font-medium leading-tight mt-0.5">{aiHint}</p>
+                {aiRationale && (
+                  <p className="text-[10px] text-gray-400 italic mt-0.5">{aiRationale}</p>
+                )}
+                {aiRecommendedColor && (
+                  <div className="flex items-center gap-1.5 mt-1.5">
+                    <span className="text-[10px] text-gray-400 uppercase">Rec:</span>
+                    <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full" style={{ backgroundColor: `${COLOR_CONFIG[aiRecommendedColor].hex}25`, color: COLOR_CONFIG[aiRecommendedColor].hex }}>
+                      {COLOR_CONFIG[aiRecommendedColor].label}
+                    </span>
                   </div>
-                </div>
-                <div className="bg-[#2a2a2a] p-2 rounded border border-[#444746]">
-                  <p className="text-[10px] text-gray-500 mb-1">Rec. Color</p>
-                  <div className="flex items-center gap-1 text-[#e3e3e3] font-mono font-bold capitalize">
-                    {debugInfo.parsedResponse?.recommendedColor || '--'}
-                  </div>
-                </div>
-              </div>
-
-              {debugInfo.error && (
-                <div className="bg-[#ef5350]/10 border border-[#ef5350]/30 p-3 rounded-lg mb-3">
-                  <div className="flex items-start gap-2 text-[#ef5350]">
-                    <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
-                    <div>
-                      <p className="text-xs font-bold">PARSE ERROR DETAILS</p>
-                      <p className="text-[10px] font-mono mt-1 break-all">{debugInfo.error}</p>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              <p className="text-[10px] text-gray-500 mb-1">Raw Response</p>
-              <div className="bg-[#121212] p-3 rounded-lg border border-[#444746] font-mono text-[11px] text-[#66bb6a] max-h-36 overflow-y-auto whitespace-pre-wrap mb-3 border-l-2 border-l-[#66bb6a]">
-                {debugInfo.rawResponse}
+                )}
               </div>
             </div>
-          )}
-        </div>
-        
-        <div className="p-3 bg-[#252525] border-t border-[#444746] text-center">
-          <p className="text-[10px] text-gray-500 font-medium">Powered by Google Gemini 3 Flash & MediaPipe</p>
-        </div>
+          </div>
+        )}
       </div>
     </div>
   );
