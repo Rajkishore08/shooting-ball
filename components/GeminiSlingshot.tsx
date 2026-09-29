@@ -40,6 +40,7 @@ import {
   HelpCircle,
   CheckCircle2
 } from 'lucide-react';
+import PalmExitOverlay from './PalmExitOverlay';
 
 const PINCH_GRAB_DIST = 0.065;
 const PINCH_HOLD_DIST = 0.075;
@@ -94,7 +95,11 @@ const GESTURE_LABELS: Record<GestureType, { label: string, icon: string, hint: s
   pointing: { label: 'Air Pointing', icon: '☝️', hint: 'Hover finger over bottom color to equip' }
 };
 
-const GeminiSlingshot: React.FC = () => {
+export interface GeminiSlingshotProps {
+  onExitToPortal?: () => void;
+}
+
+const GeminiSlingshot: React.FC<GeminiSlingshotProps> = ({ onExitToPortal }) => {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const gameContainerRef = useRef<HTMLDivElement>(null);
@@ -123,9 +128,12 @@ const GeminiSlingshot: React.FC = () => {
   const currentGestureRef = useRef<GestureType>('idle');
   const classifierRef = useRef<GestureClassifier>(new GestureClassifier());
   const hoverColorTimerRef = useRef<{ color: BubbleColor | null, time: number }>({ color: null, time: 0 });
+  const palmHoldStartRef = useRef<number | null>(null);
 
   // React State
   const [loading, setLoading] = useState(true);
+  const [palmExitProgress, setPalmExitProgress] = useState(0);
+  const [palmExitRemaining, setPalmExitRemaining] = useState(5);
   const [aiHint, setAiHint] = useState<string | null>("Initializing strategy engine...");
   const [aiRationale, setAiRationale] = useState<string | null>(null);
   const [aimTarget, setAimTarget] = useState<Point | null>(null);
@@ -804,12 +812,37 @@ const GeminiSlingshot: React.FC = () => {
         else if (detectedResult.gesture === 'thumbs_up' && classifier.canTrigger('thumbs_up', 700)) {
           cycleAmmoColor();
         }
-        else if (detectedResult.gesture === 'open_palm' && classifier.canTrigger('open_palm', 2000)) {
-          if (!isAiThinkingRef.current) {
-            sound.playGestureActivate('open_palm');
-            captureRequestRef.current = true;
-            const pos = getGesturePos();
-            addFloatingText('🖐️ TACTICAL SCAN REQUESTED!', pos.x, pos.y, '#66bb6a', 1.2);
+        // Open Palm -> 5-Second Exit to Portal + Tactical Scan
+        if (detectedResult.gesture === 'open_palm') {
+          if (!palmHoldStartRef.current) {
+            palmHoldStartRef.current = performance.now();
+          }
+          const holdElapsed = performance.now() - palmHoldStartRef.current;
+          const pct = Math.min(100, (holdElapsed / 5000) * 100);
+          const rem = Math.max(0, Math.ceil((5000 - holdElapsed) / 1000));
+          setPalmExitProgress(pct);
+          setPalmExitRemaining(rem);
+
+          if (holdElapsed >= 5000) {
+            palmHoldStartRef.current = null;
+            setPalmExitProgress(0);
+            sound.playVictory();
+            onExitToPortal?.();
+            return;
+          }
+
+          if (classifier.canTrigger('open_palm', 3000)) {
+            if (!isAiThinkingRef.current) {
+              sound.playGestureActivate('open_palm');
+              captureRequestRef.current = true;
+              const pos = getGesturePos();
+              addFloatingText('🖐️ TACTICAL SCAN REQUESTED!', pos.x, pos.y, '#66bb6a', 1.2);
+            }
+          }
+        } else {
+          if (palmHoldStartRef.current) {
+            palmHoldStartRef.current = null;
+            setPalmExitProgress(0);
           }
         }
 
@@ -843,6 +876,11 @@ const GeminiSlingshot: React.FC = () => {
           }
         } else {
           setHoveredColorKey(null);
+        }
+      } else {
+        if (palmHoldStartRef.current) {
+          palmHoldStartRef.current = null;
+          setPalmExitProgress(0);
         }
       }
 
@@ -1452,6 +1490,9 @@ const GeminiSlingshot: React.FC = () => {
           className="absolute inset-0 touch-none cursor-grab active:cursor-grabbing" 
         />
 
+        {/* 5-SECOND OPEN PALM EXIT OVERLAY */}
+        <PalmExitOverlay progress={palmExitProgress} remainingSeconds={palmExitRemaining} />
+
         {/* Loading Overlay */}
         {loading && (
           <div className="absolute inset-0 flex items-center justify-center bg-[#121212] z-50">
@@ -1473,21 +1514,24 @@ const GeminiSlingshot: React.FC = () => {
           </div>
         )}
 
-        {/* TOP-LEFT HUD: Score Card & Mute Toggle */}
-        <div className="absolute top-3 left-3 sm:top-6 sm:left-6 z-40 flex items-center gap-2 sm:gap-3 flex-wrap pointer-events-auto">
-          <div className="bg-[#1e1e1e]/90 backdrop-blur-md p-2.5 sm:p-4 rounded-[20px] sm:rounded-[28px] border border-[#444746] shadow-2xl flex items-center gap-2.5 sm:gap-4 min-w-[130px] sm:min-w-[180px]">
-            <div className="bg-[#42a5f5]/20 p-2 sm:p-3 rounded-full">
-              <Trophy className="w-4 h-4 sm:w-6 sm:h-6 text-[#42a5f5]" />
+        {/* TOP-LEFT HUD: Score Card */}
+        <div className="absolute top-3 left-3 sm:top-5 sm:left-5 z-40 flex items-center pointer-events-auto">
+          <div className="bg-[#1e1e1e]/90 backdrop-blur-md px-3 sm:px-4 py-2 sm:py-2.5 rounded-[20px] sm:rounded-[24px] border border-[#444746] shadow-2xl flex items-center gap-2.5 sm:gap-3">
+            <div className="bg-[#42a5f5]/20 p-1.5 sm:p-2 rounded-full">
+              <Trophy className="w-4 h-4 sm:w-5 sm:h-5 text-[#42a5f5]" />
             </div>
             <div>
-              <p className="text-[10px] sm:text-xs text-[#c4c7c5] uppercase tracking-wider font-medium">Score</p>
-              <p className="text-xl sm:text-3xl font-bold text-white leading-tight">{score.toLocaleString()}</p>
+              <p className="text-[9px] sm:text-[10px] text-[#c4c7c5] uppercase tracking-wider font-semibold">Score</p>
+              <p className="text-base sm:text-2xl font-bold text-white leading-tight">{score.toLocaleString()}</p>
             </div>
           </div>
+        </div>
 
+        {/* TOP-RIGHT CONTROLS */}
+        <div className="absolute top-3 right-3 sm:top-5 sm:right-5 z-40 flex items-center gap-1.5 sm:gap-2 pointer-events-auto">
           <button
             onClick={toggleSoundMute}
-            className="bg-[#1e1e1e]/90 backdrop-blur-md p-2.5 sm:p-3.5 rounded-full border border-[#444746] hover:bg-[#2e2e2e] transition shadow-lg text-[#c4c7c5] hover:text-white"
+            className="bg-[#1e1e1e]/90 backdrop-blur-md p-2 sm:p-2.5 rounded-full border border-[#444746] hover:bg-[#2e2e2e] transition shadow-lg text-[#c4c7c5] hover:text-white"
             title={isMuted ? 'Unmute Audio' : 'Mute Audio'}
           >
             {isMuted ? <VolumeX className="w-4 h-4 sm:w-5 sm:h-5 text-[#ef5350]" /> : <Volume2 className="w-4 h-4 sm:w-5 sm:h-5 text-[#66bb6a]" />}
@@ -1495,36 +1539,12 @@ const GeminiSlingshot: React.FC = () => {
 
           <button
             onClick={() => setShowGestureGuide(!showGestureGuide)}
-            className="bg-[#1e1e1e]/90 backdrop-blur-md px-3 sm:px-3.5 py-2 sm:py-3 rounded-full border border-[#444746] hover:bg-[#2e2e2e] transition shadow-lg text-[#c4c7c5] hover:text-white flex items-center gap-1.5 sm:gap-2 text-xs font-semibold"
+            className="bg-[#1e1e1e]/90 backdrop-blur-md px-3 py-2 rounded-full border border-[#444746] hover:bg-[#2e2e2e] transition shadow-lg text-[#c4c7c5] hover:text-white flex items-center gap-1.5 text-xs font-semibold"
             title="Hand Gesture Guide"
           >
             <HelpCircle className="w-4 h-4 text-[#a8c7fa]" />
             <span className="hidden sm:inline">Gestures</span>
           </button>
-        </div>
-
-        {/* TOP-CENTER HUD: Active Hand Gesture & Power-Up Badge */}
-        <div className="absolute top-3 sm:top-6 left-1/2 -translate-x-1/2 z-40 hidden md:block">
-          <div className="bg-[#1e1e1e]/95 backdrop-blur-md px-4 sm:px-5 py-2 sm:py-2.5 rounded-full border border-[#444746] shadow-2xl flex items-center gap-3">
-            <span className="text-lg sm:text-xl">{GESTURE_LABELS[currentGesture]?.icon || '🖐️'}</span>
-            <div className="flex flex-col">
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-bold uppercase tracking-wider text-white">
-                  {GESTURE_LABELS[currentGesture]?.label || 'Ready'}
-                </span>
-                {activeShotType !== 'normal' && (
-                  <span className={`text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full ${
-                    activeShotType === 'bomb' ? 'bg-[#ff5722] text-white animate-pulse' : 'bg-[#ab47bc] text-white animate-pulse'
-                  }`}>
-                    {activeShotType === 'bomb' ? 'BOMB ARMED' : 'TRIPLE VOLLEY'}
-                  </span>
-                )}
-              </div>
-              <span className="text-[11px] text-[#9e9e9e] leading-none mt-0.5 hidden lg:inline">
-                {GESTURE_LABELS[currentGesture]?.hint}
-              </span>
-            </div>
-          </div>
         </div>
 
         {/* COMPACT BOTTOM HUD: Color Palette Picker */}
@@ -1648,38 +1668,6 @@ const GeminiSlingshot: React.FC = () => {
                   <p className="font-bold text-[#ffee58]">Air Pointing</p>
                   <p className="text-gray-400">Point finger at any color in the bottom palette to air-select ammo.</p>
                 </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* TOP-RIGHT FLOATING FLASH STRATEGY PILL */}
-        {aiHint && (
-          <div className="absolute top-6 right-6 z-40 max-w-xs xl:max-w-sm">
-            <div 
-              className="bg-[#1e1e1e]/90 backdrop-blur-md px-4 py-2.5 rounded-2xl border shadow-2xl flex items-start gap-2.5"
-              style={{ borderColor: borderColor }}
-            >
-              <div className="p-1.5 rounded-xl shrink-0 mt-0.5" style={{ backgroundColor: `${borderColor}20` }}>
-                <BrainCircuit className="w-4 h-4" style={{ color: borderColor }} />
-              </div>
-              <div className="flex flex-col">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[10px] font-bold uppercase tracking-wider" style={{ color: borderColor }}>Flash Strategy</span>
-                  {isAiThinking && <Loader2 className="w-3 h-3 animate-spin text-white/50" />}
-                </div>
-                <p className="text-xs text-white font-medium leading-tight mt-0.5">{aiHint}</p>
-                {aiRationale && (
-                  <p className="text-[10px] text-gray-400 italic mt-0.5">{aiRationale}</p>
-                )}
-                {aiRecommendedColor && (
-                  <div className="flex items-center gap-1.5 mt-1.5">
-                    <span className="text-[10px] text-gray-400 uppercase">Rec:</span>
-                    <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full" style={{ backgroundColor: `${COLOR_CONFIG[aiRecommendedColor].hex}25`, color: COLOR_CONFIG[aiRecommendedColor].hex }}>
-                      {COLOR_CONFIG[aiRecommendedColor].label}
-                    </span>
-                  </div>
-                )}
               </div>
             </div>
           </div>

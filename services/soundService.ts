@@ -429,6 +429,10 @@ class SoundEngine {
   }
 
   // Level Clear Victory Fanfare
+  public playVictory() {
+    this.playVictoryFanfare();
+  }
+
   public playVictoryFanfare() {
     if (this.isMuted) return;
     this.initCtx();
@@ -454,6 +458,225 @@ class SoundEngine {
       });
     } catch {}
   }
+
+  // --- FRUIT NINJA SYNTHESIS AUDIO ---
+
+  // Blade swoosh sound
+  public playSwish(speedRatio = 1.0) {
+    if (this.isMuted) return;
+    this.initCtx();
+    if (!this.ctx) return;
+
+    try {
+      const now = this.ctx.currentTime;
+      const bufferSize = Math.floor(this.ctx.sampleRate * 0.12);
+      const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < bufferSize; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.sin((i / bufferSize) * Math.PI);
+      }
+
+      const noise = this.ctx.createBufferSource();
+      noise.buffer = buffer;
+
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      const baseFreq = 800 + Math.min(speedRatio * 600, 1400);
+      filter.frequency.setValueAtTime(baseFreq, now);
+      filter.frequency.exponentialRampToValueAtTime(250, now + 0.12);
+      filter.Q.setValueAtTime(3.0, now);
+
+      const gain = this.ctx.createGain();
+      const vol = Math.min(0.25, 0.08 + speedRatio * 0.08);
+      gain.gain.setValueAtTime(vol, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+
+      noise.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.ctx.destination);
+
+      noise.start(now);
+      noise.stop(now + 0.12);
+    } catch {}
+  }
+
+  // Juicy fruit slice sound (sharp knife transient + wet squelch)
+  public playFruitSlice(fruitType?: string) {
+    if (this.isMuted) return;
+    this.initCtx();
+    if (!this.ctx) return;
+
+    try {
+      const now = this.ctx.currentTime;
+
+      // 1. Blade cut transient (crisp metallic click)
+      const osc = this.ctx.createOscillator();
+      const oscGain = this.ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(1400, now);
+      osc.frequency.exponentialRampToValueAtTime(300, now + 0.06);
+
+      oscGain.gain.setValueAtTime(0.28, now);
+      oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+      osc.connect(oscGain);
+      oscGain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.06);
+
+      // 2. Wet fruit squish & pulp burst
+      const wetOsc = this.ctx.createOscillator();
+      const wetGain = this.ctx.createGain();
+      wetOsc.type = 'sine';
+      const pitch = fruitType === 'watermelon' ? 240 : fruitType === 'dragonfruit' ? 420 : 340;
+      wetOsc.frequency.setValueAtTime(pitch, now + 0.02);
+      wetOsc.frequency.exponentialRampToValueAtTime(pitch * 1.5, now + 0.06);
+      wetOsc.frequency.exponentialRampToValueAtTime(90, now + 0.15);
+
+      wetGain.gain.setValueAtTime(0.3, now + 0.02);
+      wetGain.gain.exponentialRampToValueAtTime(0.005, now + 0.15);
+
+      wetOsc.connect(wetGain);
+      wetGain.connect(this.ctx.destination);
+      wetOsc.start(now + 0.02);
+      wetOsc.stop(now + 0.16);
+    } catch {}
+  }
+
+  // Combo slice musical chimes (escalates with combo count)
+  public playComboJingle(comboCount: number) {
+    if (this.isMuted) return;
+    this.initCtx();
+    if (!this.ctx) return;
+
+    try {
+      const now = this.ctx.currentTime;
+      // Rising pentatonic arpeggio chords
+      const scale = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5];
+      const count = Math.min(Math.max(2, comboCount), 5);
+
+      for (let i = 0; i < count; i++) {
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+
+        const note = scale[(i + (comboCount > 3 ? 1 : 0)) % scale.length];
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(note, now + i * 0.05);
+
+        gain.gain.setValueAtTime(0.2, now + i * 0.05);
+        gain.gain.exponentialRampToValueAtTime(0.005, now + i * 0.05 + 0.18);
+
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now + i * 0.05);
+        osc.stop(now + i * 0.05 + 0.2);
+      }
+    } catch {}
+  }
+
+  // Missed fruit strike buzzer
+  public playStrike() {
+    if (this.isMuted) return;
+    this.initCtx();
+    if (!this.ctx) return;
+
+    try {
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(140, now);
+      osc.frequency.setValueAtTime(110, now + 0.1);
+
+      gain.gain.setValueAtTime(0.25, now);
+      gain.gain.exponentialRampToValueAtTime(0.01, now + 0.25);
+
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.25);
+    } catch {}
+  }
+
+  // Slow-motion freeze time sound
+  public playSlowMo() {
+    if (this.isMuted) return;
+    this.initCtx();
+    if (!this.ctx) return;
+
+    try {
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(600, now);
+      osc.frequency.exponentialRampToValueAtTime(80, now + 0.4);
+
+      gain.gain.setValueAtTime(0.3, now);
+      gain.gain.exponentialRampToValueAtTime(0.01, now + 0.4);
+
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.4);
+    } catch {}
+  }
+
+  // Shield deflection clash
+  public playShieldDeflect() {
+    if (this.isMuted) return;
+    this.initCtx();
+    if (!this.ctx) return;
+
+    try {
+      const now = this.ctx.currentTime;
+      [800, 1600, 2400].forEach((freq, idx) => {
+        const osc = this.ctx!.createOscillator();
+        const gain = this.ctx!.createGain();
+
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, now + idx * 0.01);
+        osc.frequency.exponentialRampToValueAtTime(freq * 0.4, now + idx * 0.01 + 0.3);
+
+        gain.gain.setValueAtTime(0.25, now + idx * 0.01);
+        gain.gain.exponentialRampToValueAtTime(0.005, now + idx * 0.01 + 0.3);
+
+        osc.connect(gain);
+        gain.connect(this.ctx!.destination);
+        osc.start(now + idx * 0.01);
+        osc.stop(now + idx * 0.01 + 0.32);
+      });
+    } catch {}
+  }
+
+  // Fruit frenzy fanfare
+  public playFrenzy() {
+    if (this.isMuted) return;
+    this.initCtx();
+    if (!this.ctx) return;
+
+    try {
+      const now = this.ctx.currentTime;
+      const fanfare = [523.25, 659.25, 783.99, 1046.5, 1318.5];
+      fanfare.forEach((freq, idx) => {
+        const osc = this.ctx!.createOscillator();
+        const gain = this.ctx!.createGain();
+
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now + idx * 0.06);
+
+        gain.gain.setValueAtTime(0.2, now + idx * 0.06);
+        gain.gain.exponentialRampToValueAtTime(0.005, now + idx * 0.06 + 0.25);
+
+        osc.connect(gain);
+        gain.connect(this.ctx!.destination);
+        osc.start(now + idx * 0.06);
+        osc.stop(now + idx * 0.06 + 0.28);
+      });
+    } catch {}
+  }
 }
 
 export const sound = new SoundEngine();
+export default sound;

@@ -26,6 +26,7 @@ import {
   Star,
   Gauge
 } from 'lucide-react';
+import PalmExitOverlay from './PalmExitOverlay';
 
 export type BirdType = 'red' | 'bomb' | 'split' | 'speed' | 'terence';
 export type MaterialType = 'wood' | 'stone' | 'glass' | 'tnt';
@@ -123,7 +124,11 @@ const GESTURE_LABELS: Record<GestureType, { label: string, icon: string, hint: s
   pointing: { label: 'Air Pointing', icon: '☝️', hint: 'Point to select levels or reset targets' }
 };
 
-const AngryBirdsSlingshot: React.FC = () => {
+export interface AngryBirdsSlingshotProps {
+  onExitToPortal?: () => void;
+}
+
+const AngryBirdsSlingshot: React.FC<AngryBirdsSlingshotProps> = ({ onExitToPortal }) => {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const gameContainerRef = useRef<HTMLDivElement>(null);
@@ -143,6 +148,7 @@ const AngryBirdsSlingshot: React.FC = () => {
   const floatingTexts = useRef<FloatingText[]>([]);
   const screenShake = useRef<{ intensity: number }>({ intensity: 0 });
   const classifierRef = useRef<GestureClassifier>(new GestureClassifier());
+  const palmHoldStartRef = useRef<number | null>(null);
   const isAiThinkingRef = useRef<boolean>(false);
   const captureRequestRef = useRef<boolean>(false);
   const aiAimPointRef = useRef<Point | null>(null);
@@ -159,6 +165,8 @@ const AngryBirdsSlingshot: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [score, setScore] = useState(0);
   const [level, setLevel] = useState(1);
+  const [palmExitProgress, setPalmExitProgress] = useState(0);
+  const [palmExitRemaining, setPalmExitRemaining] = useState(5);
   const [levelCleared, setLevelCleared] = useState(false);
   const [gameOver, setGameOver] = useState(false);
   const [selectedBird, setSelectedBird] = useState<BirdType>('red');
@@ -838,14 +846,43 @@ const AngryBirdsSlingshot: React.FC = () => {
           addFloatingText(`👍 ADVANCING TO LEVEL ${targetLvl}!`, pos.x, pos.y, '#ffd54f', 1.4);
           nextLevelRef.current();
         }
-        // Open Palm -> Gemini Structural Weak-Point Scan
-        else if (detectedResult.gesture === 'open_palm' && classifier.canTrigger('open_palm', 2000)) {
-          if (!isAiThinkingRef.current) {
-            sound.playGestureActivate('open_palm');
-            captureRequestRef.current = true;
-            const pos = getGesturePos();
-            addFloatingText('🖐️ GEMINI WEAK-POINT SCAN!', pos.x, pos.y, '#66bb6a', 1.3);
+        // Open Palm -> 5-Second Exit to Portal + Scan
+        if (detectedResult.gesture === 'open_palm') {
+          if (!palmHoldStartRef.current) {
+            palmHoldStartRef.current = performance.now();
           }
+          const holdElapsed = performance.now() - palmHoldStartRef.current;
+          const pct = Math.min(100, (holdElapsed / 5000) * 100);
+          const rem = Math.max(0, Math.ceil((5000 - holdElapsed) / 1000));
+          setPalmExitProgress(pct);
+          setPalmExitRemaining(rem);
+
+          if (holdElapsed >= 5000) {
+            palmHoldStartRef.current = null;
+            setPalmExitProgress(0);
+            sound.playVictory();
+            onExitToPortal?.();
+            return;
+          }
+
+          if (classifier.canTrigger('open_palm', 3000)) {
+            if (!isAiThinkingRef.current) {
+              sound.playGestureActivate('open_palm');
+              captureRequestRef.current = true;
+              const pos = getGesturePos();
+              addFloatingText('🖐️ GEMINI WEAK-POINT SCAN!', pos.x, pos.y, '#66bb6a', 1.3);
+            }
+          }
+        } else {
+          if (palmHoldStartRef.current) {
+            palmHoldStartRef.current = null;
+            setPalmExitProgress(0);
+          }
+        }
+      } else {
+        if (palmHoldStartRef.current) {
+          palmHoldStartRef.current = null;
+          setPalmExitProgress(0);
         }
       }
 
@@ -1195,6 +1232,64 @@ const AngryBirdsSlingshot: React.FC = () => {
         }
       }
 
+      // --- STRUCTURAL INTEGRITY & SUPPORT CHECK ---
+      // A block is supported if it touches the ground OR is directly supported by another supported block.
+      // Any block without support MUST be awake and subjected to gravity so floating structures collapse!
+      const supportedBlockIds = new Set<string>();
+
+      // Pass 1: Find blocks resting on the ground
+      blocks.current.forEach(b => {
+        const bottomY = b.y + b.h / 2;
+        if (bottomY >= groundY - 6) {
+          supportedBlockIds.add(b.id);
+        }
+      });
+
+      // Pass 2: Iteratively find blocks resting on supported blocks (up to 10 levels of stacking)
+      let newlySupported = true;
+      let iterations = 0;
+      while (newlySupported && iterations < 10) {
+        newlySupported = false;
+        iterations++;
+        blocks.current.forEach(b => {
+          if (!supportedBlockIds.has(b.id)) {
+            const bBottom = b.y + b.h / 2;
+            const bLeft = b.x - b.w / 2;
+            const bRight = b.x + b.w / 2;
+
+            for (const sup of blocks.current) {
+              if (supportedBlockIds.has(sup.id)) {
+                const supTop = sup.y - sup.h / 2;
+                const supLeft = sup.x - sup.w / 2;
+                const supRight = sup.x + sup.w / 2;
+
+                // Vertical gap between b's bottom and sup's top
+                const vertGap = Math.abs(bBottom - supTop);
+                // Horizontal overlap
+                const overlap = Math.min(bRight, supRight) - Math.max(bLeft, supLeft);
+
+                // If b is resting on sup with significant horizontal overlap and within ~10px vertically
+                if (vertGap < 10 && overlap > Math.min(b.w, sup.w) * 0.2) {
+                  supportedBlockIds.add(b.id);
+                  newlySupported = true;
+                  break;
+                }
+              }
+            }
+          }
+        });
+      }
+
+      // Any block that is NOT supported must wake up immediately and fall!
+      blocks.current.forEach(b => {
+        if (!supportedBlockIds.has(b.id)) {
+          b.isAwake = true;
+          if (b.vAngle === 0) {
+            b.vAngle = (Math.random() - 0.5) * 0.04;
+          }
+        }
+      });
+
       // --- BLOCKS PHYSICS & DESTRUCTION ---
       for (let i = blocks.current.length - 1; i >= 0; i--) {
         const blk = blocks.current[i];
@@ -1204,35 +1299,80 @@ const AngryBirdsSlingshot: React.FC = () => {
           blk.y += blk.vy;
           blk.angle += blk.vAngle;
 
-          blk.vy += 0.35;
-          blk.vx *= 0.95;
-          blk.vAngle *= 0.92;
+          blk.vy += 0.38; // realistic downward gravitational acceleration
+          blk.vx *= 0.96;
+          blk.vAngle *= 0.93;
 
           const halfH = blk.h / 2;
+          const halfW = blk.w / 2;
+
+          // Ground collision
           if (blk.y + halfH >= groundY) {
             blk.y = groundY - halfH;
-            blk.vy *= -0.2;
-            blk.vx *= 0.7;
-            blk.vAngle *= 0.6;
+            blk.vy *= -0.22;
+            blk.vx *= 0.75;
+            blk.vAngle *= 0.65;
+            if (Math.abs(blk.vy) < 0.4) blk.vy = 0;
           }
 
+          // Collisions with other blocks
           blocks.current.forEach(other => {
-            if (other.id !== blk.id && !other.isAwake) {
-              const dx = Math.abs(blk.x - other.x);
-              const dy = Math.abs(blk.y - other.y);
-              if (dx < (blk.w + other.w) / 2 && dy < (blk.h + other.h) / 2) {
+            if (other.id !== blk.id) {
+              const oHalfW = other.w / 2;
+              const oHalfH = other.h / 2;
+
+              const dx = blk.x - other.x;
+              const dy = blk.y - other.y;
+              const minDx = halfW + oHalfW;
+              const minDy = halfH + oHalfH;
+
+              if (Math.abs(dx) < minDx && Math.abs(dy) < minDy) {
                 other.isAwake = true;
-                other.vx += blk.vx * 0.4;
-                other.vy += blk.vy * 0.4;
+                const overlapX = minDx - Math.abs(dx);
+                const overlapY = minDy - Math.abs(dy);
+
+                if (overlapY < overlapX) {
+                  // Vertical collision
+                  if (dy > 0) {
+                    blk.y += overlapY * 0.4;
+                    other.y -= overlapY * 0.4;
+                  } else {
+                    blk.y -= overlapY * 0.4;
+                    other.y += overlapY * 0.4;
+                    const relSpeed = Math.abs(blk.vy - other.vy);
+                    if (relSpeed > 4.5) {
+                      other.hp -= relSpeed * 4;
+                      blk.hp -= relSpeed * 2;
+                    }
+                  }
+                  const avgVy = (blk.vy + other.vy) * 0.4;
+                  blk.vy = avgVy * 0.5;
+                  other.vy = avgVy;
+                } else {
+                  // Horizontal collision
+                  if (dx > 0) {
+                    blk.x += overlapX * 0.4;
+                    other.x -= overlapX * 0.4;
+                  } else {
+                    blk.x -= overlapX * 0.4;
+                    other.x += overlapX * 0.4;
+                  }
+                  const avgVx = (blk.vx + other.vx) * 0.5;
+                  blk.vx = avgVx * 0.6;
+                  other.vx = avgVx * 0.6;
+                  blk.vAngle += (Math.random() - 0.5) * 0.04;
+                  other.vAngle += (Math.random() - 0.5) * 0.04;
+                }
               }
             }
           });
 
+          // Block-on-Pig crushing
           pigs.current.forEach(p => {
             if (!p.alive) return;
             const dist = Math.hypot(blk.x - p.x, blk.y - p.y);
             const speed = Math.hypot(blk.vx, blk.vy);
-            if (dist < p.radius + 18 && speed > 2.8) {
+            if (dist < p.radius + 18 && speed > 2.2) {
               p.alive = false;
               sound.playPigPop();
               createDebris(p.x, p.y, '#66bb6a', 15, 10);
@@ -1243,21 +1383,105 @@ const AngryBirdsSlingshot: React.FC = () => {
         }
 
         if (blk.hp <= 0) {
+          const destroyedX = blk.x;
+          const destroyedY = blk.y;
+          const destroyedW = blk.w;
+
           if (blk.material === 'tnt') {
             triggerTntBlast(blk.x, blk.y);
           } else {
             createDebris(blk.x, blk.y, blk.color, 16, 12);
             setScore(prev => prev + 1000);
           }
+
+          // Cascade wake-up for all blocks positioned above or directly adjacent
+          blocks.current.forEach(other => {
+            if (other.id !== blk.id) {
+              const dx = Math.abs(other.x - destroyedX);
+              if (other.y < destroyedY + 15 && dx < Math.max(destroyedW * 1.3, other.w * 1.3)) {
+                other.isAwake = true;
+                other.vy += 0.8;
+                other.vAngle += (Math.random() - 0.5) * 0.08;
+              }
+            }
+          });
+
+          pigs.current.forEach(p => {
+            if (p.alive && p.y < destroyedY + 15 && Math.abs(p.x - destroyedX) < destroyedW * 1.2) {
+              p.vy = (p.vy || 0) + 1.5;
+            }
+          });
+
           blocks.current.splice(i, 1);
         } else {
           drawBlock(ctx, blk);
         }
       }
 
-      // --- DRAW PIGS ---
+      // --- PIG PHYSICS, GRAVITY & DRAW ---
       pigs.current.forEach(p => {
         if (!p.alive) return;
+
+        // Check if pig is resting on ground
+        let pigSupported = false;
+        if (p.y + p.radius >= groundY - 3) {
+          pigSupported = true;
+          p.y = groundY - p.radius;
+          p.vy = 0;
+          p.vx = (p.vx || 0) * 0.8;
+        } else {
+          // Check if pig is resting on any solid block
+          for (const blk of blocks.current) {
+            const blkTop = blk.y - blk.h / 2;
+            const blkLeft = blk.x - blk.w / 2;
+            const blkRight = blk.x + blk.w / 2;
+
+            if (p.x >= blkLeft - p.radius * 0.5 && p.x <= blkRight + p.radius * 0.5) {
+              const gap = (p.y + p.radius) - blkTop;
+              if (gap >= -4 && gap <= 10) {
+                if (supportedBlockIds.has(blk.id) && !blk.isAwake) {
+                  pigSupported = true;
+                  p.y = blkTop - p.radius;
+                  p.vy = 0;
+                  p.vx = 0;
+                  break;
+                } else if (blk.isAwake) {
+                  // Block beneath is falling/tumbling
+                  p.y = blkTop - p.radius;
+                  p.vy = blk.vy;
+                  p.vx = (p.vx || 0) + blk.vx * 0.3;
+                  pigSupported = true;
+                  break;
+                }
+              }
+            }
+          }
+        }
+
+        // If pig has no support underneath, fall under gravity!
+        if (!pigSupported) {
+          p.vy = (p.vy || 0) + 0.38;
+          p.y += p.vy;
+          p.x += (p.vx || 0);
+          p.vx = (p.vx || 0) * 0.95;
+
+          // Impact on ground
+          if (p.y + p.radius >= groundY) {
+            p.y = groundY - p.radius;
+            // Pop if plunged from great height
+            if (p.vy > 9.0) {
+              p.alive = false;
+              sound.playPigPop();
+              createDebris(p.x, p.y, '#66bb6a', 20, 12);
+              setScore(prev => prev + 5000);
+              addFloatingText('+5000 FALL IMPACT!', p.x, p.y - 20, '#66bb6a', 1.4);
+            } else {
+              p.vy *= -0.22;
+              p.vx = (p.vx || 0) * 0.7;
+            }
+          }
+        }
+
         drawPig(ctx, p);
       });
 
@@ -1515,6 +1739,9 @@ const AngryBirdsSlingshot: React.FC = () => {
           className="absolute inset-0 touch-none cursor-grab active:cursor-grabbing" 
         />
 
+        {/* 5-SECOND OPEN PALM EXIT OVERLAY */}
+        <PalmExitOverlay progress={palmExitProgress} remainingSeconds={palmExitRemaining} />
+
         {/* Loading */}
         {loading && (
           <div className="absolute inset-0 flex items-center justify-center bg-[#121212] z-50">
@@ -1525,61 +1752,38 @@ const AngryBirdsSlingshot: React.FC = () => {
           </div>
         )}
 
-        {/* TOP-LEFT HUD: SCORE & LEVEL SELECTOR */}
-        <div className="absolute top-3 left-3 sm:top-6 sm:left-6 z-40 flex flex-col gap-2 sm:gap-3 pointer-events-auto">
-          <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
-            <div className="bg-[#1e1e1e]/90 backdrop-blur-md px-3 sm:px-5 py-2 sm:py-3 rounded-[24px] sm:rounded-[28px] border border-[#444746] shadow-2xl flex items-center gap-2.5 sm:gap-4">
-              <div className="bg-[#fbc02d]/20 p-2 sm:p-2.5 rounded-full">
-                <Trophy className="w-4 h-4 sm:w-5 sm:h-5 text-[#fbc02d]" />
-              </div>
-              <div>
-                <p className="text-[9px] sm:text-[10px] text-[#c4c7c5] uppercase tracking-wider font-semibold">Lvl {level}</p>
-                <p className="text-lg sm:text-2xl font-bold text-white leading-none">{score.toLocaleString()}</p>
-              </div>
+        {/* TOP-LEFT HUD: SCORE & BIRDS */}
+        <div className="absolute top-3 left-3 sm:top-5 sm:left-5 z-40 flex items-center gap-2 sm:gap-3 pointer-events-auto">
+          <div className="bg-[#1e1e1e]/90 backdrop-blur-md px-3 sm:px-4 py-2 sm:py-2.5 rounded-[20px] sm:rounded-[24px] border border-[#444746] shadow-2xl flex items-center gap-2.5 sm:gap-3">
+            <div className="bg-[#fbc02d]/20 p-1.5 sm:p-2 rounded-full">
+              <Trophy className="w-4 h-4 text-[#fbc02d]" />
             </div>
-
-            <div className="bg-[#1e1e1e]/90 backdrop-blur-md px-3 sm:px-4 py-2 sm:py-3 rounded-full border border-[#444746] flex items-center gap-1.5 sm:gap-2 text-xs font-bold text-white">
-              <span className="hidden sm:inline">Birds:</span>
-              <div className="flex gap-1">
-                {Array.from({ length: birdsLeft }).map((_, idx) => (
-                  <span key={idx} className="text-sm sm:text-base">{BIRD_CONFIG[selectedBird].icon}</span>
-                ))}
-              </div>
+            <div>
+              <p className="text-[9px] sm:text-[10px] text-[#c4c7c5] uppercase tracking-wider font-semibold">Lvl {level}</p>
+              <p className="text-base sm:text-xl font-bold text-white leading-none">{score.toLocaleString()}</p>
             </div>
-
-            <button
-              onClick={resetCurrentLevel}
-              className="bg-[#1e1e1e]/90 backdrop-blur-md p-2.5 sm:p-3.5 rounded-full border border-[#444746] hover:bg-[#2e2e2e] transition shadow-lg text-[#c4c7c5] hover:text-white"
-              title="Restart Level"
-            >
-              <RotateCcw className="w-4 h-4" />
-            </button>
-
-            <button
-              onClick={toggleMute}
-              className="bg-[#1e1e1e]/90 backdrop-blur-md p-2.5 sm:p-3.5 rounded-full border border-[#444746] hover:bg-[#2e2e2e] transition shadow-lg text-[#c4c7c5] hover:text-white"
-              title={isMuted ? 'Unmute' : 'Mute'}
-            >
-              {isMuted ? <VolumeX className="w-4 h-4 text-[#ef5350]" /> : <Volume2 className="w-4 h-4 text-[#66bb6a]" />}
-            </button>
-
-            <button
-              onClick={() => setShowGestureGuide(!showGestureGuide)}
-              className="bg-[#1e1e1e]/90 backdrop-blur-md px-3 sm:px-3.5 py-2 sm:py-3 rounded-full border border-[#444746] hover:bg-[#2e2e2e] transition shadow-lg text-[#c4c7c5] hover:text-white flex items-center gap-1.5 text-xs font-semibold"
-            >
-              <HelpCircle className="w-4 h-4 text-[#fbc02d]" />
-              <span className="hidden sm:inline">Gestures</span>
-            </button>
           </div>
 
-          {/* LEVEL SELECTOR PILLS (LEVELS 1-4) */}
-          <div className="flex items-center gap-1.5 sm:gap-2 bg-[#1e1e1e]/90 backdrop-blur-md p-1 sm:p-1.5 rounded-full border border-[#444746] w-fit shadow-xl">
-            <span className="text-[10px] uppercase font-bold text-gray-400 px-1.5 sm:px-2">Lvls:</span>
+          <div className="bg-[#1e1e1e]/90 backdrop-blur-md px-3 py-2 rounded-full border border-[#444746] flex items-center gap-1.5 text-xs font-bold text-white shadow-xl">
+            <span className="hidden sm:inline text-gray-400">Birds:</span>
+            <div className="flex gap-1">
+              {Array.from({ length: birdsLeft }).map((_, idx) => (
+                <span key={idx} className="text-sm">{BIRD_CONFIG[selectedBird].icon}</span>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* TOP-RIGHT CONTROLS & LEVEL SELECTOR */}
+        <div className="absolute top-3 right-3 sm:top-5 sm:right-5 z-40 flex items-center gap-1.5 sm:gap-2 pointer-events-auto">
+          {/* Level Selector Pills */}
+          <div className="flex items-center gap-1 bg-[#1e1e1e]/90 backdrop-blur-md p-1 rounded-full border border-[#444746] shadow-xl">
+            <span className="text-[10px] uppercase font-bold text-gray-400 px-1.5 hidden sm:inline">Lvls:</span>
             {[1, 2, 3, 4].map(lvlNum => (
               <button
                 key={lvlNum}
                 onClick={() => switchLevel(lvlNum)}
-                className={`px-2.5 sm:px-3 py-0.5 sm:py-1 rounded-full text-[11px] sm:text-xs font-bold transition-all ${
+                className={`px-2.5 py-1 rounded-full text-xs font-bold transition-all ${
                   level === lvlNum 
                     ? 'bg-[#fbc02d] text-black shadow-md scale-105' 
                     : 'text-gray-400 hover:text-white hover:bg-[#333]'
@@ -1589,21 +1793,30 @@ const AngryBirdsSlingshot: React.FC = () => {
               </button>
             ))}
           </div>
-        </div>
 
-        {/* TOP-CENTER GESTURE BADGE */}
-        <div className="absolute top-3 sm:top-6 left-1/2 -translate-x-1/2 z-40 hidden md:block">
-          <div className="bg-[#1e1e1e]/95 backdrop-blur-md px-4 sm:px-5 py-2 sm:py-2.5 rounded-full border border-[#444746] shadow-2xl flex items-center gap-3">
-            <span className="text-lg sm:text-xl">{GESTURE_LABELS[currentGesture]?.icon || '🖐️'}</span>
-            <div className="flex flex-col">
-              <span className="text-xs font-bold uppercase tracking-wider text-white">
-                {GESTURE_LABELS[currentGesture]?.label || 'Ready'}
-              </span>
-              <span className="text-[11px] text-[#9e9e9e] leading-none mt-0.5 hidden lg:inline">
-                {GESTURE_LABELS[currentGesture]?.hint}
-              </span>
-            </div>
-          </div>
+          <button
+            onClick={resetCurrentLevel}
+            className="bg-[#1e1e1e]/90 backdrop-blur-md p-2 sm:p-2.5 rounded-full border border-[#444746] hover:bg-[#2e2e2e] transition shadow-lg text-[#c4c7c5] hover:text-white"
+            title="Restart Level"
+          >
+            <RotateCcw className="w-4 h-4" />
+          </button>
+
+          <button
+            onClick={toggleMute}
+            className="bg-[#1e1e1e]/90 backdrop-blur-md p-2 sm:p-2.5 rounded-full border border-[#444746] hover:bg-[#2e2e2e] transition shadow-lg text-[#c4c7c5] hover:text-white"
+            title={isMuted ? 'Unmute' : 'Mute'}
+          >
+            {isMuted ? <VolumeX className="w-4 h-4 text-[#ef5350]" /> : <Volume2 className="w-4 h-4 text-[#66bb6a]" />}
+          </button>
+
+          <button
+            onClick={() => setShowGestureGuide(!showGestureGuide)}
+            className="bg-[#1e1e1e]/90 backdrop-blur-md px-3 py-2 rounded-full border border-[#444746] hover:bg-[#2e2e2e] transition shadow-lg text-[#c4c7c5] hover:text-white flex items-center gap-1.5 text-xs font-semibold"
+          >
+            <HelpCircle className="w-4 h-4 text-[#fbc02d]" />
+            <span className="hidden sm:inline">Gestures</span>
+          </button>
         </div>
 
         {/* SLINGSHOT PULL POWER GAUGE OVERLAY */}
@@ -1765,26 +1978,6 @@ const AngryBirdsSlingshot: React.FC = () => {
                   <p className="font-bold text-[#66bb6a]">Open Palm (AI Weak-Point Scan)</p>
                   <p className="text-gray-400">Prompts Gemini 3 Flash to locate the structural keystone of the fortress.</p>
                 </div>
-              </div>
-            </div>
-          </div>
-        )}
-        {/* TOP-RIGHT FLOATING TACTICAL AI ADVICE */}
-        {aiHint && (
-          <div className="absolute top-2 right-2 sm:top-6 sm:right-6 z-40 max-w-[170px] xs:max-w-[210px] sm:max-w-xs xl:max-w-sm pointer-events-auto">
-            <div className="bg-[#1e1e1e]/90 backdrop-blur-md px-2.5 py-1.5 sm:px-4 sm:py-2.5 rounded-xl sm:rounded-2xl border border-[#fbc02d]/70 shadow-2xl flex items-start gap-1.5 sm:gap-2.5">
-              <div className="bg-[#fbc02d]/20 p-1 sm:p-1.5 rounded-lg sm:rounded-xl shrink-0 mt-0.5">
-                <BrainCircuit className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#fbc02d]" />
-              </div>
-              <div className="flex flex-col overflow-hidden">
-                <div className="flex items-center gap-1 sm:gap-1.5">
-                  <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-[#fbc02d] truncate">Gemini AI</span>
-                  {isAiThinking && <Loader2 className="w-2.5 h-2.5 sm:w-3 sm:h-3 animate-spin text-[#fbc02d]" />}
-                </div>
-                <p className="text-[10px] sm:text-xs text-white font-medium leading-tight mt-0.5 line-clamp-2 sm:line-clamp-none">{aiHint}</p>
-                {aiRationale && (
-                  <p className="text-[9px] sm:text-[10px] text-gray-400 italic mt-0.5 hidden sm:block">{aiRationale}</p>
-                )}
               </div>
             </div>
           </div>
