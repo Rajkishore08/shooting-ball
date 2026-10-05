@@ -22,7 +22,8 @@ import {
   Swords,
   Flame,
   CheckCircle2,
-  Star
+  Star,
+  Timer
 } from 'lucide-react';
 import { sound } from '../services/soundService';
 import { GestureClassifier, GestureDetectionResult } from '../services/gestureRecognizer';
@@ -246,27 +247,30 @@ export interface LevelConfig {
   description: string;
 }
 
+export const MAX_LIVES = 15;
+export const ROUND_TIME_LIMIT = 60; // 1 minute countdown per level
+
 const LEVEL_CONFIGS: LevelConfig[] = [
   {
     levelNumber: 1,
     name: 'Novice Dojo',
-    targetScore: 1200,
+    targetScore: 1000,
     allowedFruits: ['watermelon', 'apple', 'banana', 'orange'],
     bombChance: 0.0,
-    spawnInterval: 2400,
+    spawnInterval: 2200,
     minFruitsPerWave: 1,
     maxFruitsPerWave: 2,
     gravity: 0.32,
     tossSpeedY: 15.5,
-    description: 'Master your blade slashes on juicy watermelons and apples! No bombs.'
+    description: '1-minute trial! Slices juicy watermelons and apples with 15 lives. No bombs!'
   },
   {
     levelNumber: 2,
     name: 'Bamboo Orchard',
-    targetScore: 2800,
+    targetScore: 2200,
     allowedFruits: ['watermelon', 'apple', 'banana', 'orange', 'strawberry', 'pineapple'],
     bombChance: 0.16,
-    spawnInterval: 2100,
+    spawnInterval: 2000,
     minFruitsPerWave: 2,
     maxFruitsPerWave: 3,
     gravity: 0.35,
@@ -276,23 +280,23 @@ const LEVEL_CONFIGS: LevelConfig[] = [
   {
     levelNumber: 3,
     name: 'Midnight Pagoda',
-    targetScore: 5000,
+    targetScore: 3800,
     allowedFruits: ['watermelon', 'apple', 'banana', 'orange', 'strawberry', 'pineapple', 'dragonfruit'],
-    bombChance: 0.28,
-    spawnInterval: 1800,
+    bombChance: 0.26,
+    spawnInterval: 1750,
     minFruitsPerWave: 2,
     maxFruitsPerWave: 4,
     gravity: 0.38,
     tossSpeedY: 17.5,
-    description: 'Exotic dragonfruits & fast multi-toss waves. Watch out for bombs in mid-air!'
+    description: 'Exotic dragonfruits & fast multi-toss waves in 60s. Avoid bombs!'
   },
   {
     levelNumber: 4,
     name: 'Volcanic Temple',
-    targetScore: 8000,
+    targetScore: 5500,
     allowedFruits: ['watermelon', 'apple', 'banana', 'orange', 'strawberry', 'pineapple', 'dragonfruit', 'frenzy'],
-    bombChance: 0.36,
-    spawnInterval: 1600,
+    bombChance: 0.34,
+    spawnInterval: 1550,
     minFruitsPerWave: 3,
     maxFruitsPerWave: 4,
     gravity: 0.40,
@@ -302,15 +306,15 @@ const LEVEL_CONFIGS: LevelConfig[] = [
   {
     levelNumber: 5,
     name: 'Master Shogun Trial',
-    targetScore: 12000,
+    targetScore: 7800,
     allowedFruits: ['watermelon', 'apple', 'banana', 'orange', 'strawberry', 'pineapple', 'dragonfruit', 'frenzy'],
-    bombChance: 0.44,
-    spawnInterval: 1400,
+    bombChance: 0.42,
+    spawnInterval: 1350,
     minFruitsPerWave: 3,
     maxFruitsPerWave: 5,
     gravity: 0.42,
     tossSpeedY: 19.0,
-    description: 'The ultimate ninja barrage! Hyper-speed waves, golden blitz & maximum combos!'
+    description: 'The ultimate 1-minute ninja barrage! Fast waves, golden blitz & combo mastery!'
   }
 ];
 
@@ -346,10 +350,13 @@ const FruitNinja: React.FC<FruitNinjaProps> = ({ onExitToPortal }) => {
   const lastTouchPosRef = useRef<Point | null>(null);
 
   const scoreRef = useRef<number>(0);
-  const livesRef = useRef<number>(3);
+  const livesRef = useRef<number>(MAX_LIVES);
   const levelRef = useRef<number>(1);
   const isGameOverRef = useRef<boolean>(false);
   const isLevelClearedRef = useRef<boolean>(false);
+  const roundStartTimeRef = useRef<number>(performance.now());
+  const lastReportedTimeRef = useRef<number>(ROUND_TIME_LIMIT);
+  const hasStartedTimerRef = useRef<boolean>(false);
 
   // Combo tracking
   const recentSliceTimesRef = useRef<number[]>([]);
@@ -372,9 +379,11 @@ const FruitNinja: React.FC<FruitNinjaProps> = ({ onExitToPortal }) => {
   // React UI States
   const [loading, setLoading] = useState<boolean>(true);
   const [score, setScore] = useState<number>(0);
-  const [lives, setLives] = useState<number>(3);
+  const [lives, setLives] = useState<number>(MAX_LIVES);
   const [level, setLevel] = useState<number>(1);
+  const [timeLeft, setTimeLeft] = useState<number>(ROUND_TIME_LIMIT);
   const [isGameOver, setIsGameOver] = useState<boolean>(false);
+  const [gameOverReason, setGameOverReason] = useState<'lives' | 'timeout'>('lives');
   const [isLevelCleared, setIsLevelCleared] = useState<boolean>(false);
   const [palmExitProgress, setPalmExitProgress] = useState<number>(0);
   const [palmExitRemaining, setPalmExitRemaining] = useState<number>(5);
@@ -459,7 +468,7 @@ const FruitNinja: React.FC<FruitNinjaProps> = ({ onExitToPortal }) => {
         Player Status:
         - Current Level: ${lvl} (${LEVEL_CONFIGS[lvl - 1]?.name})
         - Current Score: ${currentScore} / Target ${LEVEL_CONFIGS[lvl - 1]?.targetScore}
-        - Lives remaining: ${3 - misses} / 3
+        - Lives remaining: ${MAX_LIVES - misses} / ${MAX_LIVES}
         
         Provide ONE short, charismatic sentence (under 16 words) with a tactical tip, encouraging remark, or martial arts wisdom.
         Use fruit and katana metaphors.
@@ -579,6 +588,7 @@ const FruitNinja: React.FC<FruitNinjaProps> = ({ onExitToPortal }) => {
       if (newLives <= 0) {
         isGameOverRef.current = true;
         setIsGameOver(true);
+        setGameOverReason('lives');
         sound.playStrike();
         addFloatingText('💀 SHOGUN TRIAL FAILED', cutX, cutY, '#ef5350', 1.6);
       }
@@ -663,10 +673,10 @@ const FruitNinja: React.FC<FruitNinjaProps> = ({ onExitToPortal }) => {
       isLevelClearedRef.current = true;
       setIsLevelCleared(true);
       sound.playVictoryFanfare();
-      const calculatedStars = livesRef.current === 3 ? 3 : livesRef.current === 2 ? 2 : 1;
+      const calculatedStars = livesRef.current >= 12 ? 3 : livesRef.current >= 7 ? 2 : 1;
       setStars(calculatedStars);
       addFloatingText(`🏆 LEVEL ${levelRef.current} CLEARED!`, cutX, cutY - 70, '#ffd54f', 1.8);
-      consultAiSensei(newScore, levelRef.current, 3 - livesRef.current);
+      consultAiSensei(newScore, levelRef.current, MAX_LIVES - livesRef.current);
     }
   };
 
@@ -697,12 +707,16 @@ const FruitNinja: React.FC<FruitNinjaProps> = ({ onExitToPortal }) => {
     setLevel(lvlNum);
     scoreRef.current = 0;
     setScore(0);
-    livesRef.current = 3;
-    setLives(3);
+    livesRef.current = MAX_LIVES;
+    setLives(MAX_LIVES);
     isGameOverRef.current = false;
     setIsGameOver(false);
+    setGameOverReason('lives');
     isLevelClearedRef.current = false;
     setIsLevelCleared(false);
+    roundStartTimeRef.current = performance.now();
+    lastReportedTimeRef.current = ROUND_TIME_LIMIT;
+    setTimeLeft(ROUND_TIME_LIMIT);
     fruitsRef.current = [];
     fruitHalvesRef.current = [];
     splatsRef.current = [];
@@ -745,6 +759,12 @@ const FruitNinja: React.FC<FruitNinjaProps> = ({ onExitToPortal }) => {
 
     const onResults = (results: any) => {
       setLoading(false);
+      if (!hasStartedTimerRef.current) {
+        hasStartedTimerRef.current = true;
+        roundStartTimeRef.current = performance.now();
+        lastReportedTimeRef.current = ROUND_TIME_LIMIT;
+        setTimeLeft(ROUND_TIME_LIMIT);
+      }
 
       if (canvas.width !== container.clientWidth || canvas.height !== container.clientHeight) {
         canvas.width = container.clientWidth;
@@ -799,6 +819,23 @@ const FruitNinja: React.FC<FruitNinjaProps> = ({ onExitToPortal }) => {
         ctx.restore();
         splat.alpha *= 0.9995; // Gently fade over time
       });
+
+      // 1.5. 1-Minute Round Timer Countdown Check
+      if (!isGameOverRef.current && !isLevelClearedRef.current) {
+        const elapsedSec = (now - roundStartTimeRef.current) / 1000;
+        const remaining = Math.max(0, Math.ceil(ROUND_TIME_LIMIT - elapsedSec));
+        if (remaining !== lastReportedTimeRef.current) {
+          lastReportedTimeRef.current = remaining;
+          setTimeLeft(remaining);
+        }
+        if (remaining <= 0) {
+          isGameOverRef.current = true;
+          setIsGameOver(true);
+          setGameOverReason('timeout');
+          sound.playStrike();
+          addFloatingText("⏰ TIME'S UP!", canvas.width / 2, canvas.height / 2, '#ef5350', 1.8);
+        }
+      }
 
       // 2. Spawn Fruit Waves
       if (now >= nextWaveSpawnTimeRef.current && !isGameOverRef.current && !isLevelClearedRef.current) {
@@ -976,6 +1013,7 @@ const FruitNinja: React.FC<FruitNinjaProps> = ({ onExitToPortal }) => {
             if (newLives <= 0) {
               isGameOverRef.current = true;
               setIsGameOver(true);
+              setGameOverReason('lives');
               sound.playStrike();
               addFloatingText('💀 SHOGUN TRIAL FAILED', canvas.width / 2, canvas.height / 2, '#ef5350', 1.6);
             }
@@ -1319,20 +1357,46 @@ const FruitNinja: React.FC<FruitNinjaProps> = ({ onExitToPortal }) => {
               </div>
             </div>
 
-            {/* LIVES (HEARTS) */}
-            <div className="bg-[#1e1e1e]/90 backdrop-blur-md px-3 sm:px-4 py-2 sm:py-2.5 rounded-full border border-[#444746] flex items-center gap-1.5 sm:gap-2 shadow-xl">
-              <span className="text-xs text-gray-400 font-bold hidden sm:inline">Lives:</span>
-              <div className="flex gap-1">
-                {[1, 2, 3].map((heartIndex) => (
-                  <Heart
-                    key={heartIndex}
-                    className={`w-4 h-4 sm:w-5 sm:h-5 ${
-                      heartIndex <= lives
-                        ? 'text-[#e53935] fill-[#e53935] animate-pulse'
-                        : 'text-gray-600'
-                    }`}
-                  />
-                ))}
+            {/* 1-MINUTE TIMER */}
+            <div
+              className={`bg-[#1e1e1e]/90 backdrop-blur-md px-3 sm:px-4 py-2 sm:py-2.5 rounded-full border flex items-center gap-1.5 sm:gap-2 shadow-xl ${
+                timeLeft <= 10
+                  ? 'border-red-500/80 bg-red-950/40 text-red-400 animate-pulse'
+                  : 'border-[#444746] text-white'
+              }`}
+            >
+              <Timer className={`w-4 h-4 sm:w-5 sm:h-5 ${timeLeft <= 10 ? 'text-red-400 animate-spin' : 'text-[#00e5ff]'}`} />
+              <div>
+                <p className="text-[9px] sm:text-[10px] text-[#c4c7c5] uppercase tracking-wider font-semibold hidden sm:block">
+                  Time
+                </p>
+                <p className={`text-base sm:text-xl font-mono font-bold leading-none ${timeLeft <= 10 ? 'text-red-400' : 'text-[#00e5ff]'}`}>
+                  {Math.floor(timeLeft / 60)}:{String(timeLeft % 60).padStart(2, '0')}
+                </p>
+              </div>
+            </div>
+
+            {/* 15 LIVES BADGE */}
+            <div
+              className={`bg-[#1e1e1e]/90 backdrop-blur-md px-3 sm:px-4 py-2 sm:py-2.5 rounded-full border flex items-center gap-1.5 sm:gap-2 shadow-xl ${
+                lives <= 3
+                  ? 'border-red-500/80 bg-red-950/40 text-red-400 animate-pulse'
+                  : 'border-[#444746] text-white'
+              }`}
+            >
+              <Heart
+                className={`w-4 h-4 sm:w-5 sm:h-5 text-[#e53935] fill-[#e53935] ${
+                  lives <= 3 ? 'animate-bounce' : 'animate-pulse'
+                }`}
+              />
+              <div>
+                <p className="text-[9px] sm:text-[10px] text-[#c4c7c5] uppercase tracking-wider font-semibold hidden sm:block">
+                  Lives
+                </p>
+                <p className="text-base sm:text-xl font-bold leading-none text-white">
+                  <span className={lives <= 3 ? 'text-red-400' : 'text-emerald-400'}>{lives}</span>
+                  <span className="text-xs text-gray-400 font-normal ml-1">/ {MAX_LIVES}</span>
+                </p>
               </div>
             </div>
           </div>
@@ -1482,12 +1546,14 @@ const FruitNinja: React.FC<FruitNinjaProps> = ({ onExitToPortal }) => {
         {isGameOver && (
           <div className="absolute inset-0 bg-black/75 backdrop-blur-md z-50 flex flex-col items-center justify-center p-4">
             <div className="bg-[#1e1e1e] p-8 rounded-3xl border border-[#ef5350] shadow-2xl text-center max-w-sm w-full animate-in fade-in zoom-in duration-300">
-              <div className="text-4xl mb-3">💀</div>
+              <div className="text-4xl mb-3">{gameOverReason === 'timeout' ? '⏰' : '💀'}</div>
               <h2 className="text-2xl font-bold text-[#ef5350] mb-1">
-                Trial Ended!
+                {gameOverReason === 'timeout' ? "Time's Up!" : 'Trial Ended!'}
               </h2>
               <p className="text-xs text-[#9e9e9e] mb-4">
-                You ran out of lives or struck a deadly bomb!
+                {gameOverReason === 'timeout'
+                  ? 'The 1-minute round timer expired before reaching target score!'
+                  : 'You ran out of 15 lives or struck a deadly bomb!'}
               </p>
               <div className="bg-[#2a2a2a] p-3 rounded-2xl mb-6">
                 <p className="text-[10px] uppercase font-bold text-gray-400">
