@@ -27,6 +27,8 @@ import {
   Gauge
 } from 'lucide-react';
 import PalmExitOverlay from './PalmExitOverlay';
+import ScoreSubmission from './expo/ScoreSubmission';
+import { markActivity } from '../services/expo';
 
 export type BirdType = 'red' | 'bomb' | 'split' | 'speed' | 'terence';
 export type MaterialType = 'wood' | 'stone' | 'glass' | 'tnt';
@@ -785,8 +787,14 @@ const AngryBirdsSlingshot: React.FC<AngryBirdsSlingshotProps> = ({ onExitToPorta
       let pinchDist = 1.0;
 
       if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+        markActivity();
         const landmarks = results.multiHandLandmarks[0];
-        detectedResult = classifierRef.current.classify(landmarks, canvas.width, canvas.height);
+        detectedResult = classifierRef.current.classify(
+          landmarks,
+          canvas.width,
+          canvas.height,
+          results.image?.height ? results.image.width / results.image.height : undefined
+        );
         handPos = detectedResult.handPos;
         pinchDist = detectedResult.pinchDist;
 
@@ -823,7 +831,7 @@ const AngryBirdsSlingshot: React.FC<AngryBirdsSlingshotProps> = ({ onExitToPorta
         };
 
         // Fist -> Bomb Bird
-        if (detectedResult.gesture === 'fist' && classifier.canTrigger('fist', 700)) {
+        if (detectedResult.gesture === 'fist' && !isPinching.current && classifier.canTrigger('fist', 700)) {
           setSelectedBird('bomb');
           currentBirdType.current = 'bomb';
           sound.playGestureActivate('fist');
@@ -838,8 +846,8 @@ const AngryBirdsSlingshot: React.FC<AngryBirdsSlingshotProps> = ({ onExitToPorta
           const pos = getGesturePos();
           addFloatingText('✌️ TRIPLE SPLIT ARMED!', pos.x, pos.y, '#039be5', 1.3);
         }
-        // Thumbs Up -> Trigger Next Level
-        else if (detectedResult.gesture === 'thumbs_up' && classifier.canTrigger('thumbs_up', 1400)) {
+        // Thumbs Up -> Next Level (only once the level is cleared, so it can't be used to skip levels)
+        else if (detectedResult.gesture === 'thumbs_up' && levelClearedRef.current && classifier.canTrigger('thumbs_up', 1400)) {
           sound.playGestureActivate('thumbs_up');
           const pos = getGesturePos();
           const targetLvl = levelRef.current >= 4 ? 1 : levelRef.current + 1;
@@ -897,7 +905,7 @@ const AngryBirdsSlingshot: React.FC<AngryBirdsSlingshotProps> = ({ onExitToPorta
           if (!isPinching.current) {
             const dToPull = Math.hypot(handPos.x - pullPos.current.x, handPos.y - pullPos.current.y);
             const dToAnchor = Math.hypot(handPos.x - anchorPos.current.x, handPos.y - anchorPos.current.y);
-            if (pinchDist < PINCH_GRAB_DIST && (dToPull < 85 || dToAnchor < 85)) {
+            if (pinchDist < PINCH_GRAB_DIST && !detectedResult?.isFist && (dToPull < 85 || dToAnchor < 85)) {
               isPinching.current = true;
               pinchStartTime.current = performance.now();
             }
@@ -1628,6 +1636,14 @@ const AngryBirdsSlingshot: React.FC<AngryBirdsSlingshotProps> = ({ onExitToPorta
     switchLevel(levelRef.current);
   };
 
+  // Expo: after a game over, "Try Again" starts a fresh scored run from level 1.
+  const [runId, setRunId] = useState(0);
+  const startNewRun = () => {
+    setScore(0);
+    setRunId((r) => r + 1);
+    switchLevel(1);
+  };
+
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const canShoot = birdsRemaining.current > 0 && flyingBirds.current.length === 0 && !levelClearedRef.current && !gameOverRef.current;
     if (!canShoot) return;
@@ -1871,7 +1887,7 @@ const AngryBirdsSlingshot: React.FC<AngryBirdsSlingshotProps> = ({ onExitToPorta
         {/* LEVEL CLEARED OVERLAY WITH STARS */}
         {levelCleared && (
           <div className="absolute inset-0 bg-black/60 backdrop-blur-sm z-50 flex flex-col items-center justify-center">
-            <div className="bg-[#1e1e1e] p-8 rounded-3xl border border-[#444746] shadow-2xl text-center max-w-sm w-full animate-in fade-in zoom-in duration-300">
+            <div className="bg-[#1e1e1e] p-8 rounded-3xl border border-[#444746] shadow-2xl text-center max-w-sm w-full max-h-[92vh] overflow-y-auto animate-in fade-in zoom-in duration-300">
               {/* Star Rating Display */}
               <div className="flex justify-center gap-2 mb-3">
                 {[1, 2, 3].map(s => (
@@ -1916,17 +1932,18 @@ const AngryBirdsSlingshot: React.FC<AngryBirdsSlingshotProps> = ({ onExitToPorta
         {/* GAME OVER OVERLAY */}
         {gameOver && (
           <div className="absolute inset-0 bg-black/60 backdrop-blur-sm z-50 flex flex-col items-center justify-center">
-            <div className="bg-[#1e1e1e] p-8 rounded-3xl border border-[#444746] shadow-2xl text-center max-w-sm w-full animate-in fade-in zoom-in duration-300">
-              <span className="text-5xl mb-4 block">🐷</span>
-              <h2 className="text-2xl font-bold text-white mb-2">Pigs Survived!</h2>
-              <p className="text-sm text-[#9e9e9e] mb-6">You ran out of birds. Try using Big Terence or the Black Bomb Bird to take down the stone columns!</p>
-              
-              <div className="flex justify-center gap-3">
+            <div className="bg-[#1e1e1e] p-8 rounded-3xl border border-[#444746] shadow-2xl text-center max-w-sm w-full max-h-[92vh] overflow-y-auto animate-in fade-in zoom-in duration-300">
+              <span className="text-5xl mb-2 block">🐷</span>
+              <h2 className="text-2xl font-bold text-white mb-1">Pigs Survived!</h2>
+              <p className="text-xs text-[#9e9e9e] mb-3">Out of birds on level {level}. Tip: the ✊ bomb bird breaks stone!</p>
+              <p className="text-4xl font-black text-white tabular-nums mb-4">{score.toLocaleString()}</p>
+              <ScoreSubmission key={runId} gameId="angrybirds" score={score} accent="#fbc02d" />
+              <div className="flex justify-center gap-3 mt-4">
                 <button
-                  onClick={resetCurrentLevel}
+                  onClick={startNewRun}
                   className="px-6 py-2.5 rounded-full bg-[#ef5350] hover:bg-[#e53935] text-white font-extrabold text-xs flex items-center gap-2 shadow-lg"
                 >
-                  <RotateCcw className="w-4 h-4" /> Try Again
+                  <RotateCcw className="w-4 h-4" /> New Game
                 </button>
               </div>
             </div>

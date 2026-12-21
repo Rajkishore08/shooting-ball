@@ -29,6 +29,8 @@ import { sound } from '../services/soundService';
 import { GestureClassifier, GestureDetectionResult } from '../services/gestureRecognizer';
 import { GestureType, Point } from '../types';
 import PalmExitOverlay from './PalmExitOverlay';
+import ScoreSubmission from './expo/ScoreSubmission';
+import { markActivity } from '../services/expo';
 
 export type FruitType =
   | 'watermelon'
@@ -391,6 +393,12 @@ const FruitNinja: React.FC<FruitNinjaProps> = ({ onExitToPortal }) => {
   const [isMuted, setIsMuted] = useState<boolean>(sound.getIsMuted());
   const [currentGesture, setCurrentGesture] = useState<GestureType>('idle');
   const [showGuide, setShowGuide] = useState<boolean>(false);
+  // Expo: each 60s round is one leaderboard entry.
+  const [roundId, setRoundId] = useState(0);
+  const roundEndAtRef = useRef<number>(0);
+  useEffect(() => {
+    if (isGameOver || isLevelCleared) roundEndAtRef.current = performance.now();
+  }, [isGameOver, isLevelCleared]);
   const [bladeTheme, setBladeTheme] = useState<BladeTheme>('cyan');
   const [aiSenseiAdvice, setAiSenseiAdvice] = useState<string>('Welcome, young Ninja! Extend your finger to slice the fruits and avoid the black bombs!');
   const [aiSenseiThinking, setAiSenseiThinking] = useState<boolean>(false);
@@ -694,7 +702,7 @@ const FruitNinja: React.FC<FruitNinjaProps> = ({ onExitToPortal }) => {
 
     fruitsRef.current.forEach((fruit) => {
       if (fruit.sliced) return;
-      const d = distToSegment(fruit.x, fruit.y, p1.x, p2.y, p2.x, p2.y);
+      const d = distToSegment(fruit.x, fruit.y, p1.x, p1.y, p2.x, p2.y);
       if (d <= fruit.radius) {
         sliceFruit(fruit, sliceAngle, (p1.x + p2.x) / 2, (p1.y + p2.y) / 2);
       }
@@ -703,6 +711,7 @@ const FruitNinja: React.FC<FruitNinjaProps> = ({ onExitToPortal }) => {
 
   // Switch Level
   const switchLevel = (lvlNum: number) => {
+    setRoundId((r) => r + 1);
     levelRef.current = lvlNum;
     setLevel(lvlNum);
     scoreRef.current = 0;
@@ -849,8 +858,14 @@ const FruitNinja: React.FC<FruitNinjaProps> = ({ onExitToPortal }) => {
       let detectedResult: GestureDetectionResult | null = null;
 
       if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+        markActivity();
         const landmarks = results.multiHandLandmarks[0];
-        detectedResult = classifierRef.current.classify(landmarks, canvas.width, canvas.height);
+        detectedResult = classifierRef.current.classify(
+          landmarks,
+          canvas.width,
+          canvas.height,
+          results.image?.height ? results.image.width / results.image.height : undefined
+        );
 
         // Blade follows index finger tip or hand center
         handTip = detectedResult.indexTipPos || detectedResult.handPos;
@@ -902,7 +917,11 @@ const FruitNinja: React.FC<FruitNinjaProps> = ({ onExitToPortal }) => {
           shieldActiveRef.current = true;
           sound.playShieldDeflect();
           addFloatingText('✊ SHOGUN SHIELD ARMED!', handTip.x, handTip.y, '#ffd700', 1.4);
-        } else if (detectedResult.gesture === 'thumbs_up' && classifierRef.current.canTrigger('thumbs_up', 1200)) {
+        } else if (
+          detectedResult.gesture === 'thumbs_up' &&
+          performance.now() - roundEndAtRef.current > 2000 && // let players read their score first
+          classifierRef.current.canTrigger('thumbs_up', 1200)
+        ) {
           if (isLevelClearedRef.current) {
             nextLevelRef.current();
           } else if (isGameOverRef.current) {
@@ -1490,7 +1509,7 @@ const FruitNinja: React.FC<FruitNinjaProps> = ({ onExitToPortal }) => {
         {/* LEVEL CLEARED MODAL */}
         {isLevelCleared && (
           <div className="absolute inset-0 bg-black/60 backdrop-blur-sm z-50 flex flex-col items-center justify-center p-4">
-            <div className="bg-[#1e1e1e] p-8 rounded-3xl border border-[#ff5722] shadow-2xl text-center max-w-sm w-full animate-in fade-in zoom-in duration-300">
+            <div className="bg-[#1e1e1e] p-8 rounded-3xl border border-[#ff5722] shadow-2xl text-center max-w-sm w-full max-h-[92vh] overflow-y-auto animate-in fade-in zoom-in duration-300">
               <div className="flex justify-center gap-2 mb-3">
                 {[1, 2, 3].map((s) => (
                   <Star
@@ -1513,9 +1532,10 @@ const FruitNinja: React.FC<FruitNinjaProps> = ({ onExitToPortal }) => {
                   ? '⭐⭐ 2 STARS - GREAT DISCIPLINE!'
                   : '⭐ 1 STAR - LEVEL CLEARED!'}
               </p>
-              <p className="text-xs text-[#9e9e9e] mb-6">
-                Score: {score.toLocaleString()} points achieved!
-              </p>
+              <p className="text-3xl font-black text-white tabular-nums mb-3">{score.toLocaleString()}</p>
+              <div className="mb-4">
+                <ScoreSubmission key={roundId} gameId="fruitninja" score={score} accent="#ff5722" />
+              </div>
 
               <div className="flex justify-center gap-3">
                 <button
@@ -1545,7 +1565,7 @@ const FruitNinja: React.FC<FruitNinjaProps> = ({ onExitToPortal }) => {
         {/* GAME OVER MODAL */}
         {isGameOver && (
           <div className="absolute inset-0 bg-black/75 backdrop-blur-md z-50 flex flex-col items-center justify-center p-4">
-            <div className="bg-[#1e1e1e] p-8 rounded-3xl border border-[#ef5350] shadow-2xl text-center max-w-sm w-full animate-in fade-in zoom-in duration-300">
+            <div className="bg-[#1e1e1e] p-8 rounded-3xl border border-[#ef5350] shadow-2xl text-center max-w-sm w-full max-h-[92vh] overflow-y-auto animate-in fade-in zoom-in duration-300">
               <div className="text-4xl mb-3">{gameOverReason === 'timeout' ? '⏰' : '💀'}</div>
               <h2 className="text-2xl font-bold text-[#ef5350] mb-1">
                 {gameOverReason === 'timeout' ? "Time's Up!" : 'Trial Ended!'}
@@ -1555,13 +1575,16 @@ const FruitNinja: React.FC<FruitNinjaProps> = ({ onExitToPortal }) => {
                   ? 'The 1-minute round timer expired before reaching target score!'
                   : 'You ran out of 15 lives or struck a deadly bomb!'}
               </p>
-              <div className="bg-[#2a2a2a] p-3 rounded-2xl mb-6">
+              <div className="bg-[#2a2a2a] p-3 rounded-2xl mb-4">
                 <p className="text-[10px] uppercase font-bold text-gray-400">
                   Final Score
                 </p>
                 <p className="text-3xl font-extrabold text-white">
                   {score.toLocaleString()}
                 </p>
+              </div>
+              <div className="mb-4">
+                <ScoreSubmission key={roundId} gameId="fruitninja" score={score} accent="#ff5722" />
               </div>
               <div className="flex items-center justify-center gap-2 mb-4 px-3 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-semibold">
                 <span className="animate-bounce">👍</span>

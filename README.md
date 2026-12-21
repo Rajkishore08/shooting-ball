@@ -1,61 +1,98 @@
-# 🎯 Shooting Ball (Gemini Slingshot AR)
+# Sysol Gesture Arcade
 
-An Augmented Reality (AR) Bubble Shooter game powered by **Google MediaPipe Hands** computer vision and **Google Gemini 3 Flash** tactical strategy AI. Play hands-free in front of your webcam using real-time hand gestures, unleash explosive power-ups, trigger cascading avalanches, and listen to dynamic procedural Web Audio synthesizer sound effects.
-
----
-
-## ✨ Features
-
-- **👌 Real-Time Hand Gesture Controls**:
-  - **Pinch & Pull**: Aim the slingshot with predictive reflective bank-shot trajectory lines.
-  - **✊ Closed Fist**: Arm **Bomb Mode** — fires an explosive projectile that detonates surrounding bubbles on impact.
-  - **✌️ Peace Sign (V-Sign)**: Arm **Triple Volley** — launches a 3-way split shot.
-  - **👍 Thumbs Up**: Quick-cycles ammo color without touching the mouse.
-  - **🖐️ Open Palm**: Prompts an on-demand AI tactical board scan from Gemini 3 Flash.
-  - **☝️ Air Pointing**: Hover your index finger over the bottom palette to air-select ammo colors.
-- **⚡ Avalanche Physics**: Popping ceiling anchors causes hanging bubble clusters to detach, tumble with gravity & ground bounces, and award avalanche combo multipliers.
-- **🔊 Procedural Web Audio FX**: Custom synthesizer generating slingshot stretch tension, snap release, pentatonic pop chords, deep bass bomb rumbles, and sci-fi chimes with zero external audio assets.
-- **🧠 Gemini 3 Flash Strategy Engine**: Real-time vision analysis recommending high-value clusters, avalanches, and color choices.
+**A GenTech product.** Touch-free augmented-reality games you play with your hands through any laptop or phone camera. Hand tracking runs in the browser with **Google MediaPipe Hands**; **Google Gemini** acts as an in-game AI coach in some games.
 
 ---
 
-## 🚀 Getting Started
+## 🎮 Games
 
-### 1. Install Dependencies
+| | Game | How you play |
+|---|---|---|
+| 🍉 | **Fruit Ninja AR** | Slash with your index finger to slice fruit and avoid bombs. Jutsu power-ups with ✌️ ✊ 🖐️. |
+| 🎯 | **Angry Birds AR** | 👌 Pinch and pull to aim the slingshot and knock down fortresses. |
+| 🚀 | **Star Pilot** *(new)* | Your index finger steers a starfighter with auto-fire. 👌 pinch = Nova blast, ✊ fist = shield. 2-minute mission. |
+| 🎈 | **Sky Pop** *(new)* | Pop rising balloons with your fingertips; both hands are tracked. Gold, ❄ freeze and ⏱ +5s balloons; avoid ✖ spikes. 60-second rounds. |
+| 🏓 | **Neon Rally** *(new)* | Your hand is the paddle in a duel against the Sysol AI. 👌 pinch on contact to smash. First to 5. |
+| 🧤 | **Palm Keeper** *(new)* | Be the goalkeeper: block shots flying out of the screen with your palms (both hands). 90-second shoot-out. |
+| 🧮 | **Math Catch** *(new)* | Solve the sum, rest your fingertip on the right answer orb. Three difficulty levels, streak bonuses. |
+| 🧠 | **Signal Recall** *(new)* | Memory game: watch a sequence of hand signs (✊ 🖐️ ✌️ ☝️ 👍) and repeat it. One more sign each round. |
+| ✊ | **Hand Duel** *(new)* | Rock-paper-scissors against an AI that learns your habits. Throw ✊ 🖐️ ✌️ on "SHOOT!". First to 3. |
+
+### Gestures that work everywhere
+- **Point** at a game card on the portal to charge and launch it; point at the top or bottom edge to scroll.
+- **👌 Pinch / 👍 thumbs up** over a card to launch it instantly.
+- **🖐️ Hold an open palm still for 5 seconds** to return to the portal.
+- **👍 Hold thumbs up** on a results screen to play again.
+- No camera? Every game also works with mouse or touch.
+
+## 🏟️ Expo / kiosk mode
+
+Built for a booth where a queue of students take turns:
+
+- **How-to-play card + "raise your hand to start"** before every new game, then a 3-2-1 countdown. Nobody needs instructions from staff.
+- **Short sessions:** every game ends in roughly 1–2 minutes (timed rounds, first-to-N matches or lives).
+- **Leaderboards:** each finished game records a score as "Player N"; players can type their name on the results screen. The portal shows a **Hall of Fame** (top 3 per game) and a play counter.
+- **Idle auto-return:** after 60 s with no hand, mouse or touch activity, a game shows a 10 s warning and returns to the menu.
+- **Fullscreen** button on the portal header (⛶). In Chrome you can also launch with `--kiosk`.
+- **Reset scores** (Hall of Fame → "Reset scores", tap twice) to start a fresh day.
+
+Scores are stored in this browser's `localStorage`, so they stay on the expo machine.
+
+### Booth setup tips
+- Use Chrome on a laptop with a webcam, or plug in an external webcam facing the play area. Players should stand 1–2 m from the camera.
+- Light the players from the front; avoid a bright window behind them.
+- Allow camera access once; Chrome remembers it for `localhost`. Run `npm run build && npm run preview` for a production build.
+
+---
+
+## 🚀 Getting started
+
 ```bash
 npm install
 ```
 
-### 2. Configure Environment Variable
-Create a `.env` file in the root directory:
+Create a `.env` file (only needed for the Gemini coach features):
+
 ```env
 GEMINI_API_KEY=your_google_gemini_api_key
 ```
-*(Get your free API key at [Google AI Studio](https://aistudio.google.com/))*
 
-### 3. Run Locally
 ```bash
 npm run dev
 ```
-Open your browser at `http://localhost:3000`. Allow camera permissions when prompted.
+
+Open `http://localhost:3000` and allow camera access.
+
+---
+
+## 🧱 Project layout
+
+```
+App.tsx                         game switcher + routing
+components/LandingPage.tsx      Sysol portal with gesture-driven game selection
+components/brand/Brand.tsx      Sysol + GenTech logos, names, colours (edit BRAND here)
+components/gesture/
+  GestureGameShell.tsx          shared engine: camera, hand tracking, HUD, exit, game over
+  fx.ts                         particles, floating text, cursor helpers
+components/games/               Star Pilot, Sky Pop, Neon Rally, Hand Duel
+components/FruitNinja.tsx …     original games
+services/                       gesture classifier, procedural sound, Gemini client
+```
+
+### Adding a new gesture game
+Implement the `GestureGame` interface (`reset`, `update`, `hud`, `isOver`, optional `result` / `allowPalmExit`) and wrap it in `<GestureGameShell>`. The shell gives you mirrored hand landmarks, a smoothed fingertip cursor, pinch detection, the classified gesture and mouse/touch fallback each frame. Then add it to `NAV` in `App.tsx` and `GAMES` in `LandingPage.tsx`.
 
 ---
 
 ## 🌐 Deploy to Vercel
 
-1. Push this repository to GitHub.
-2. Import the project in [Vercel](https://vercel.com).
-3. Under **Environment Variables**, add:
-   - Key: `GEMINI_API_KEY`
-   - Value: `your_gemini_api_key`
-4. Deploy! Vercel will automatically build the project with Vite using `vercel.json`.
+1. Push this repository to GitHub and import it in Vercel.
+2. Add the `GEMINI_API_KEY` environment variable.
+3. Deploy; `vercel.json` builds with Vite.
+
+## 🛠️ Tech stack
+React 19 · TypeScript · Vite · MediaPipe Hands · Google Gemini (`@google/genai`) · Tailwind CSS · Web Audio API
 
 ---
 
-## 🛠️ Tech Stack
-- **Framework**: React 19 + TypeScript + Vite
-- **Computer Vision**: Google MediaPipe Hands
-- **AI Model**: Google Gemini 3 Flash (`@google/genai`)
-- **Styling**: Tailwind CSS + Material Design dark palette
-- **Audio**: Web Audio API (procedural synthesis)
-- **Deployment**: Vercel
+© Sysol · GenTech Corporation
