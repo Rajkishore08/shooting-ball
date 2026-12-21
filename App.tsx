@@ -3,19 +3,21 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useState } from 'react';
-import AngryBirdsSlingshot from './components/AngryBirdsSlingshot';
-import FruitNinja from './components/FruitNinja';
-import StarPilot from './components/games/StarPilot';
-import SkyPop from './components/games/SkyPop';
-import NeonRally from './components/games/NeonRally';
-import HandDuel from './components/games/HandDuel';
-import MathCatch from './components/games/MathCatch';
-import SignalRecall from './components/games/SignalRecall';
-import PalmKeeper from './components/games/PalmKeeper';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import LandingPage, { SelectedGame } from './components/LandingPage';
 import { SysolMark } from './components/brand/Brand';
 import { IDLE_RETURN_MS, markActivity, msSinceActivity } from './services/expo';
+
+// Each game loads only when it is opened, so the menu appears quickly on phones.
+const FruitNinja = lazy(() => import('./components/FruitNinja'));
+const AngryBirdsSlingshot = lazy(() => import('./components/AngryBirdsSlingshot'));
+const StarPilot = lazy(() => import('./components/games/StarPilot'));
+const SkyPop = lazy(() => import('./components/games/SkyPop'));
+const NeonRally = lazy(() => import('./components/games/NeonRally'));
+const HandDuel = lazy(() => import('./components/games/HandDuel'));
+const MathCatch = lazy(() => import('./components/games/MathCatch'));
+const SignalRecall = lazy(() => import('./components/games/SignalRecall'));
+const PalmKeeper = lazy(() => import('./components/games/PalmKeeper'));
 
 export type GameMode = 'landing' | SelectedGame;
 
@@ -81,14 +83,27 @@ const App: React.FC = () => {
   }, [gameMode]);
 
   return (
-    <div className="w-full h-full relative overflow-hidden bg-[#0a0d14]">
-      {/* Floating game switcher, only inside a game */}
+    <div
+      className="w-full h-full relative overflow-hidden bg-[#0a0d14] flex flex-col"
+      style={{
+        paddingLeft: 'env(safe-area-inset-left)',
+        paddingRight: 'env(safe-area-inset-right)',
+        paddingBottom: 'env(safe-area-inset-bottom)'
+      }}
+    >
+      {/* Game switcher: its own row, so it never covers a game's score or buttons */}
       {gameMode !== 'landing' && (
-        <div className="fixed top-2 sm:top-4 left-1/2 -translate-x-1/2 z-50 flex items-center gap-1 bg-[#0b0f18]/95 backdrop-blur-md p-1 sm:p-1.5 rounded-full border border-white/10 shadow-2xl max-w-[95vw] overflow-x-auto no-scrollbar">
+        <nav
+          aria-label="Games"
+          className="shrink-0 z-50 bg-[#0b0f18] border-b border-white/10 overflow-x-auto no-scrollbar"
+          style={{ paddingTop: 'env(safe-area-inset-top)' }}
+        >
+          <div className="flex items-center gap-1 w-max mx-auto p-1">
           <button
             onClick={exit}
-            className="pl-1.5 pr-3 py-1 rounded-full text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap text-slate-300 hover:text-white hover:bg-white/10"
+            className="sticky left-1 z-10 bg-[#0b0f18] pl-1.5 pr-2 sm:pr-3 py-1 rounded-full text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap text-slate-300 hover:text-white hover:bg-slate-800"
             title="Back to the Sysol portal"
+            aria-label="Back to the Sysol portal"
           >
             <SysolMark size={22} />
             <span className="hidden sm:inline tracking-[0.15em]">SYSOL</span>
@@ -97,8 +112,9 @@ const App: React.FC = () => {
           {NAV.map((n) => (
             <button
               key={n.id}
+              ref={gameMode === n.id ? (el) => el?.scrollIntoView({ block: 'nearest', inline: 'center' }) : undefined}
               onClick={() => open(n.id)}
-              className={`px-3 py-1.5 sm:py-2 rounded-full text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap ${
+              className={`px-3 py-2 rounded-full text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap ${
                 gameMode === n.id ? `${n.activeClass} shadow-md` : 'text-slate-400 hover:text-white'
               }`}
               title={n.label}
@@ -108,14 +124,17 @@ const App: React.FC = () => {
               <span className={gameMode === n.id ? '' : 'hidden xl:inline'}>{n.label}</span>
             </button>
           ))}
-        </div>
+          </div>
+        </nav>
       )}
 
-      <div className="w-full h-full">
+      <div className="w-full flex-1 min-h-0 relative">
         {gameMode === 'landing' || !current ? (
           <LandingPage onSelectGame={(selected) => open(selected)} />
         ) : (
-          current.render(exit)
+          <Suspense fallback={<div className="w-full h-full flex items-center justify-center"><SysolMark size={64} className="animate-pulse" /></div>}>
+            {current.render(exit)}
+          </Suspense>
         )}
       </div>
 

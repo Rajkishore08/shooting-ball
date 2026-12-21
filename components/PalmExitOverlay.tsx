@@ -14,7 +14,7 @@ export const PalmExitOverlay: React.FC<PalmExitOverlayProps> = ({ progress, rema
   if (progress <= 0) return null;
 
   return (
-    <div className="fixed top-14 sm:top-18 left-1/2 -translate-x-1/2 z-[100] flex flex-col items-center pointer-events-none animate-in fade-in zoom-in-90 duration-150">
+    <div className="fixed top-14 left-1/2 -translate-x-1/2 z-[100] flex flex-col items-center pointer-events-none animate-in fade-in zoom-in-90 duration-150">
       <div className="relative flex items-center justify-center">
         {/* Glow halo */}
         <div className="absolute inset-0 rounded-full bg-emerald-500/20 blur-xl animate-pulse" />
@@ -53,7 +53,7 @@ export const PalmExitOverlay: React.FC<PalmExitOverlayProps> = ({ progress, rema
           RETURNING TO PORTAL IN {remainingSeconds}s
         </p>
       </div>
-      <p className="text-[10px] text-gray-400 mt-1 font-medium bg-black/60 px-2 py-0.5 rounded-full">
+      <p className="text-[0.625rem] text-gray-400 mt-1 font-medium bg-black/60 px-2 py-0.5 rounded-full">
         Keep holding full open palm to exit
       </p>
     </div>

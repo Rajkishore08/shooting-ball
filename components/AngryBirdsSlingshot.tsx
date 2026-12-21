@@ -4,8 +4,9 @@
  */
 
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { GoogleGenAI } from '@google/genai';
 import { sound } from '../services/soundService';
+import { coverView, startHandTracking, worldSize } from '../services/handTracking';
+import { askCoach } from '../services/coach';
 import { GestureClassifier, GestureDetectionResult } from '../services/gestureRecognizer';
 import { Point, Particle, FloatingText, DebugInfo, GestureType } from '../types';
 import { 
@@ -77,8 +78,9 @@ export interface FlyingBird {
 
 const GRAVITY = 0.38;
 const MAX_DRAG = 145;
-const PINCH_GRAB_DIST = 0.065;
-const PINCH_HOLD_DIST = 0.075;
+// Thumb-to-index gap relative to palm length, so it works at any distance and screen shape
+const PINCH_GRAB_DIST = 0.4;
+const PINCH_HOLD_DIST = 0.55;
 const MIN_FIRE_DRAG = 25;
 
 const getGroundOffset = (height: number): number => {
@@ -414,53 +416,17 @@ const AngryBirdsSlingshot: React.FC<AngryBirdsSlingshotProps> = ({ onExitToPorta
     };
 
     try {
-      const apiKey = process.env.API_KEY || process.env.GEMINI_API_KEY;
-      if (!apiKey) {
+      const reply = await askCoach({
+        type: 'fortress',
+        image: screenshotBase64.replace(/^data:image\/(png|jpeg|jpg);base64,/, '')
+      });
+      if (!reply) {
         setAiHint('Aim for the foundation pillars to topple the fortress!');
-        setIsAiThinking(false);
-        isAiThinkingRef.current = false;
         return;
       }
 
-      const ai = new GoogleGenAI({ apiKey });
-      const cleanBase64 = screenshotBase64.replace(/^data:image\/(png|jpeg|jpg);base64,/, '');
-
-      const prompt = `
-        You are an elite ballistic demolition expert playing Angry Birds AR.
-        I provide a screenshot of the current fortress structure showing targets (green pigs), TNT crates, and building materials (wood, stone, glass).
-        
-        Analyze the structural physics:
-        1. Identify the single weakest keystone/pillar that will cause the largest domino collapse.
-        2. Identify if a TNT crate can be triggered to crush nearby pigs.
-        3. Recommend which bird to use: 'red', 'bomb', 'split', 'speed', or 'terence'.
-        
-        Return RAW JSON only:
-        {
-          "message": "Short operational directive (e.g., 'Target the bottom-left stone column to topple the upper tower')",
-          "rationale": "One concise sentence explaining why this shot causes the biggest collapse",
-          "recommendedBird": "red|bomb|split|speed|terence",
-          "targetNormalizedX": float (0.5 to 0.9 representing horizontal coordinate on screen),
-          "targetNormalizedY": float (0.2 to 0.9 representing vertical coordinate on screen)
-        }
-      `;
-
-      const response = await ai.models.generateContent({
-        model: 'gemini-3-flash-preview',
-        contents: {
-          parts: [
-            { text: prompt },
-            { inlineData: { mimeType: 'image/jpeg', data: cleanBase64 } }
-          ]
-        },
-        config: {
-          maxOutputTokens: 1024,
-          temperature: 0.3,
-          responseMimeType: 'application/json'
-        }
-      });
-
       debug.latency = Math.round(performance.now() - startTime);
-      const text = response.text || '{}';
+      const text = reply;
       debug.rawResponse = text;
 
       const firstBrace = text.indexOf('{');
@@ -730,24 +696,34 @@ const AngryBirdsSlingshot: React.FC<AngryBirdsSlingshotProps> = ({ onExitToPorta
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
     if (!ctx) return;
 
-    canvas.width = container.clientWidth;
-    canvas.height = container.clientHeight;
+    const { width, height } = worldSize(container);
+    canvas.width = width;
+    canvas.height = height;
 
     anchorPos.current = getSlingshotPos(canvas.width, canvas.height);
     pullPos.current = { ...anchorPos.current };
 
     loadLevel(levelRef.current, canvas.width, canvas.height);
 
-    let camera: any = null;
-    let hands: any = null;
-
     const onResults = (results: any) => {
       setLoading(false);
 
-      if (canvas.width !== container.clientWidth || canvas.height !== container.clientHeight) {
-        canvas.width = container.clientWidth;
-        canvas.height = container.clientHeight;
+      const { width, height } = worldSize(container);
+      if (canvas.width !== width || canvas.height !== height) {
+        const oldW = canvas.width;
+        const oldGround = canvas.height - getGroundOffset(canvas.height);
+        canvas.width = width;
+        canvas.height = height;
         anchorPos.current = getSlingshotPos(canvas.width, canvas.height);
+        if (hasShotFired.current) {
+          // Level in progress: keep its damage and slide it to the new ground and width.
+          const dy = canvas.height - getGroundOffset(canvas.height) - oldGround;
+          const dx = (canvas.width - oldW) * 0.72;
+          [...blocks.current, ...pigs.current].forEach((o) => {
+            o.x += dx;
+            o.y += dy;
+          });
+        }
         if (!isPinching.current && flyingBirds.current.length === 0) {
           pullPos.current = { ...anchorPos.current };
         }
@@ -768,7 +744,8 @@ const AngryBirdsSlingshot: React.FC<AngryBirdsSlingshotProps> = ({ onExitToPorta
 
       ctx.clearRect(-20, -20, canvas.width + 40, canvas.height + 40);
 
-      ctx.drawImage(results.image, 0, 0, canvas.width, canvas.height);
+      const view = results.image ? coverView(results.image.width, results.image.height, canvas.width, canvas.height) : null;
+      if (view) ctx.drawImage(results.image, view.sx, view.sy, view.sw, view.sh, 0, 0, canvas.width, canvas.height);
       ctx.fillStyle = 'rgba(18, 18, 18, 0.84)';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
@@ -788,15 +765,15 @@ const AngryBirdsSlingshot: React.FC<AngryBirdsSlingshotProps> = ({ onExitToPorta
 
       if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
         markActivity();
-        const landmarks = results.multiHandLandmarks[0];
+        const landmarks = view ? view.map(results.multiHandLandmarks[0]) : results.multiHandLandmarks[0];
         detectedResult = classifierRef.current.classify(
           landmarks,
           canvas.width,
           canvas.height,
-          results.image?.height ? results.image.width / results.image.height : undefined
+          canvas.width / canvas.height
         );
         handPos = detectedResult.handPos;
-        pinchDist = detectedResult.pinchDist;
+        pinchDist = detectedResult.pinchRatio;
 
         if (detectedResult.gesture !== currentGesture) {
           setCurrentGesture(detectedResult.gesture);
@@ -1585,34 +1562,7 @@ const AngryBirdsSlingshot: React.FC<AngryBirdsSlingshotProps> = ({ onExitToPorta
       }
     };
 
-    if (window.Hands) {
-      hands = new window.Hands({
-        locateFile: (file: string) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
-      });
-      hands.setOptions({
-        maxNumHands: 1,
-        modelComplexity: 1,
-        minDetectionConfidence: 0.5,
-        minTrackingConfidence: 0.5
-      });
-      hands.onResults(onResults);
-
-      if (window.Camera) {
-        camera = new window.Camera(video, {
-          onFrame: async () => {
-            if (videoRef.current && hands) await hands.send({ image: videoRef.current });
-          },
-          width: 1280,
-          height: 720
-        });
-        camera.start();
-      }
-    }
-
-    return () => {
-      if (camera) camera.stop();
-      if (hands) hands.close();
-    };
+    return startHandTracking(video, { confidence: 0.5, framesWithoutCamera: true, onResults });
   }, [loadLevel]);
 
   const toggleMute = () => {
@@ -1742,7 +1692,7 @@ const AngryBirdsSlingshot: React.FC<AngryBirdsSlingshotProps> = ({ onExitToPorta
   };
 
   return (
-    <div className="flex w-full h-screen bg-[#121212] overflow-hidden font-roboto text-[#e3e3e3] select-none">
+    <div className="flex w-full h-full bg-[#121212] overflow-hidden font-roboto text-[#e3e3e3] select-none">
       {/* LEFT: Game Canvas */}
       <div ref={gameContainerRef} className="flex-1 relative h-full overflow-hidden">
         <video ref={videoRef} className="absolute hidden" playsInline />
@@ -1752,11 +1702,8 @@ const AngryBirdsSlingshot: React.FC<AngryBirdsSlingshotProps> = ({ onExitToPorta
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerUp}
-          className="absolute inset-0 touch-none cursor-grab active:cursor-grabbing" 
+          className="absolute inset-0 w-full h-full touch-none cursor-grab active:cursor-grabbing" 
         />
-
-        {/* 5-SECOND OPEN PALM EXIT OVERLAY */}
-        <PalmExitOverlay progress={palmExitProgress} remainingSeconds={palmExitRemaining} />
 
         {/* Loading */}
         {loading && (
@@ -1769,13 +1716,17 @@ const AngryBirdsSlingshot: React.FC<AngryBirdsSlingshotProps> = ({ onExitToPorta
         )}
 
         {/* TOP-LEFT HUD: SCORE & BIRDS */}
-        <div className="absolute top-3 left-3 sm:top-5 sm:left-5 z-40 flex items-center gap-2 sm:gap-3 pointer-events-auto">
+        <PalmExitOverlay progress={palmExitProgress} remainingSeconds={palmExitRemaining} />
+
+        {/* TOP BAR: score on the left, controls on the right, stacked when space is tight */}
+        <div className="absolute inset-x-0 top-0 z-40 p-2 sm:p-4 flex flex-wrap items-start justify-between gap-2 pointer-events-none">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3 pointer-events-auto">
           <div className="bg-[#1e1e1e]/90 backdrop-blur-md px-3 sm:px-4 py-2 sm:py-2.5 rounded-[20px] sm:rounded-[24px] border border-[#444746] shadow-2xl flex items-center gap-2.5 sm:gap-3">
             <div className="bg-[#fbc02d]/20 p-1.5 sm:p-2 rounded-full">
               <Trophy className="w-4 h-4 text-[#fbc02d]" />
             </div>
             <div>
-              <p className="text-[9px] sm:text-[10px] text-[#c4c7c5] uppercase tracking-wider font-semibold">Lvl {level}</p>
+              <p className="text-[0.5625rem] sm:text-[0.625rem] text-[#c4c7c5] uppercase tracking-wider font-semibold">Lvl {level}</p>
               <p className="text-base sm:text-xl font-bold text-white leading-none">{score.toLocaleString()}</p>
             </div>
           </div>
@@ -1791,10 +1742,10 @@ const AngryBirdsSlingshot: React.FC<AngryBirdsSlingshotProps> = ({ onExitToPorta
         </div>
 
         {/* TOP-RIGHT CONTROLS & LEVEL SELECTOR */}
-        <div className="absolute top-3 right-3 sm:top-5 sm:right-5 z-40 flex items-center gap-1.5 sm:gap-2 pointer-events-auto">
+        <div className="ml-auto flex items-center gap-1.5 sm:gap-2 pointer-events-auto">
           {/* Level Selector Pills */}
           <div className="flex items-center gap-1 bg-[#1e1e1e]/90 backdrop-blur-md p-1 rounded-full border border-[#444746] shadow-xl">
-            <span className="text-[10px] uppercase font-bold text-gray-400 px-1.5 hidden sm:inline">Lvls:</span>
+            <span className="text-[0.625rem] uppercase font-bold text-gray-400 px-1.5 hidden lg:inline">Lvls:</span>
             {[1, 2, 3, 4].map(lvlNum => (
               <button
                 key={lvlNum}
@@ -1831,8 +1782,9 @@ const AngryBirdsSlingshot: React.FC<AngryBirdsSlingshotProps> = ({ onExitToPorta
             className="bg-[#1e1e1e]/90 backdrop-blur-md px-3 py-2 rounded-full border border-[#444746] hover:bg-[#2e2e2e] transition shadow-lg text-[#c4c7c5] hover:text-white flex items-center gap-1.5 text-xs font-semibold"
           >
             <HelpCircle className="w-4 h-4 text-[#fbc02d]" />
-            <span className="hidden sm:inline">Gestures</span>
+            <span className="hidden lg:inline">Gestures</span>
           </button>
+        </div>
         </div>
 
         {/* SLINGSHOT PULL POWER GAUGE OVERLAY */}
@@ -1840,8 +1792,8 @@ const AngryBirdsSlingshot: React.FC<AngryBirdsSlingshotProps> = ({ onExitToPorta
           <div 
             className="absolute z-40 pointer-events-none flex flex-col items-center gap-1"
             style={{ 
-              left: `${canvasRef.current ? canvasRef.current.width - anchorPos.current.x : 350}px`, 
-              bottom: `${canvasRef.current ? Math.round(canvasRef.current.height - anchorPos.current.y + 45) : 220}px`, 
+              left: `${canvasRef.current ? (1 - anchorPos.current.x / canvasRef.current.width) * 100 : 66}%`, 
+              bottom: `${canvasRef.current ? (1 - (anchorPos.current.y - 45) / canvasRef.current.height) * 100 : 30}%`, 
               transform: 'translateX(-50%)' 
             }}
           >
@@ -1859,9 +1811,9 @@ const AngryBirdsSlingshot: React.FC<AngryBirdsSlingshotProps> = ({ onExitToPorta
         )}
 
         {/* COMPACT BOTTOM-LEFT HUD: BIRD ROSTER ARSENAL */}
-        <div className="absolute bottom-2 left-2 sm:bottom-3 sm:left-6 z-40 max-w-[calc(100vw-16px)] overflow-x-auto">
+        <div className="absolute bottom-2 left-2 sm:bottom-3 sm:left-6 z-40 max-w-[calc(100%-1rem)] overflow-x-auto no-scrollbar">
           <div className="bg-[#1e1e1e]/85 backdrop-blur-md px-2.5 py-1 sm:px-3.5 sm:py-1.5 rounded-full border border-[#444746]/70 shadow-lg flex items-center gap-1 sm:gap-1.5">
-            <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-gray-400 pl-1 pr-0.5">Birds:</span>
+            <span className="text-[0.5625rem] sm:text-[0.625rem] font-bold uppercase tracking-wider text-gray-400 pl-1 pr-0.5">Birds:</span>
             {(['red', 'speed', 'bomb', 'split', 'terence'] as BirdType[]).map(type => {
               const isSel = selectedBird === type;
               const cfg = BIRD_CONFIG[type];
@@ -1869,7 +1821,7 @@ const AngryBirdsSlingshot: React.FC<AngryBirdsSlingshotProps> = ({ onExitToPorta
                 <button
                   key={type}
                   onClick={() => setSelectedBird(type)}
-                  className={`px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full flex items-center gap-1 font-bold text-[10px] sm:text-[11px] transition-all ${
+                  className={`px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full flex items-center gap-1 font-bold text-[0.625rem] sm:text-[0.6875rem] transition-all ${
                     isSel 
                       ? 'bg-white text-black shadow-md scale-105' 
                       : 'bg-[#2a2a2a]/90 text-[#c4c7c5] hover:bg-[#383838] hover:text-white'
@@ -1886,8 +1838,8 @@ const AngryBirdsSlingshot: React.FC<AngryBirdsSlingshotProps> = ({ onExitToPorta
 
         {/* LEVEL CLEARED OVERLAY WITH STARS */}
         {levelCleared && (
-          <div className="absolute inset-0 bg-black/60 backdrop-blur-sm z-50 flex flex-col items-center justify-center">
-            <div className="bg-[#1e1e1e] p-8 rounded-3xl border border-[#444746] shadow-2xl text-center max-w-sm w-full max-h-[92vh] overflow-y-auto animate-in fade-in zoom-in duration-300">
+          <div className="absolute inset-0 bg-black/60 backdrop-blur-sm z-50 flex flex-col items-center justify-center p-3">
+            <div className="bg-[#1e1e1e] p-5 sm:p-8 rounded-3xl border border-[#444746] shadow-2xl text-center max-w-sm w-full max-h-full overflow-y-auto animate-in fade-in zoom-in duration-300">
               {/* Star Rating Display */}
               <div className="flex justify-center gap-2 mb-3">
                 {[1, 2, 3].map(s => (
@@ -1931,8 +1883,8 @@ const AngryBirdsSlingshot: React.FC<AngryBirdsSlingshotProps> = ({ onExitToPorta
 
         {/* GAME OVER OVERLAY */}
         {gameOver && (
-          <div className="absolute inset-0 bg-black/60 backdrop-blur-sm z-50 flex flex-col items-center justify-center">
-            <div className="bg-[#1e1e1e] p-8 rounded-3xl border border-[#444746] shadow-2xl text-center max-w-sm w-full max-h-[92vh] overflow-y-auto animate-in fade-in zoom-in duration-300">
+          <div className="absolute inset-0 bg-black/60 backdrop-blur-sm z-50 flex flex-col items-center justify-center p-3">
+            <div className="bg-[#1e1e1e] p-5 sm:p-8 rounded-3xl border border-[#444746] shadow-2xl text-center max-w-sm w-full max-h-full overflow-y-auto animate-in fade-in zoom-in duration-300">
               <span className="text-5xl mb-2 block">🐷</span>
               <h2 className="text-2xl font-bold text-white mb-1">Pigs Survived!</h2>
               <p className="text-xs text-[#9e9e9e] mb-3">Out of birds on level {level}. Tip: the ✊ bomb bird breaks stone!</p>
@@ -1952,7 +1904,7 @@ const AngryBirdsSlingshot: React.FC<AngryBirdsSlingshotProps> = ({ onExitToPorta
 
         {/* GESTURE GUIDE MODAL */}
         {showGestureGuide && (
-          <div className="absolute top-24 left-6 z-50 bg-[#1e1e1e]/95 backdrop-blur-md p-5 rounded-2xl border border-[#444746] shadow-2xl w-84">
+          <div className="absolute top-2 bottom-2 left-2 right-2 sm:right-auto sm:w-[22rem] h-fit max-h-[calc(100%-1rem)] overflow-y-auto z-50 bg-[#1e1e1e]/95 backdrop-blur-md p-5 rounded-2xl border border-[#444746] shadow-2xl">
             <div className="flex items-center justify-between pb-3 border-b border-[#333] mb-3">
               <div className="flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-[#fbc02d]" />

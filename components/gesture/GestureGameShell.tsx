@@ -14,6 +14,7 @@ import { Heart, Loader2, RotateCcw, Trophy, Volume2, VolumeX, Timer, CameraOff, 
 import { GestureClassifier } from '../../services/gestureRecognizer';
 import { GestureType } from '../../types';
 import { sound } from '../../services/soundService';
+import { coverView, startHandTracking } from '../../services/handTracking';
 import { getLeaderboard, markActivity } from '../../services/expo';
 import PalmExitOverlay from '../PalmExitOverlay';
 import ScoreSubmission from '../expo/ScoreSubmission';
@@ -74,6 +75,8 @@ export interface GestureGame {
   hud(): HudState;
   isOver(): boolean;
   result?(): GameResult;
+  /** Set by the shell: bottom edge of the score panel, for games that draw near the top. */
+  safeTop?: number;
   /** Return false to stop the open-palm exit (e.g. when open palm is a move in the game). */
   allowPalmExit?(): boolean;
 }
@@ -137,7 +140,10 @@ export const GestureGameShell: React.FC<ShellProps> = ({
   if (!gameRef.current) gameRef.current = createGame();
   // Dev-only handle for debugging game state from the browser console.
   if ((import.meta as any).env?.DEV) (window as any).__sysolGame = gameRef.current;
-  const sizeRef = useRef({ w: 800, h: 600 });
+  // Game-world size. Worlds are drawn at a similar size everywhere and zoomed to the screen,
+  // so ships, balls and text stay in proportion from phones to expo TVs.
+  const sizeRef = useRef({ w: 800, h: 600, zoom: 1 });
+  const hudRef = useRef<HTMLDivElement>(null);
 
   // Latest raw landmarks from MediaPipe, consumed by the render loop.
   const rawHandsRef = useRef<{ lm: { x: number; y: number }[]; handed: string }[]>([]);
@@ -179,7 +185,8 @@ export const GestureGameShell: React.FC<ShellProps> = ({
   const [showControls, setShowControls] = useState(false);
   useEffect(() => {
     if (phase !== 'play') return;
-    setShowControls(true);
+    // Too big for phones; there the "? Controls" button opens it.
+    setShowControls(window.innerWidth >= 640 && window.innerHeight > 480);
     const t = window.setTimeout(() => setShowControls(false), 7000);
     return () => window.clearTimeout(t);
   }, [phase, over]);
@@ -211,56 +218,26 @@ export const GestureGameShell: React.FC<ShellProps> = ({
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
-    let camera: any = null;
-    let hands: any = null;
-    let cancelled = false;
-
     // If the camera never answers, let the player use mouse / touch.
-    const fallbackTimer = window.setTimeout(() => {
-      if (!cancelled) setLoading(false);
-    }, 7000);
-
-    if (window.Hands && window.Camera) {
-      hands = new window.Hands({
-        locateFile: (file: string) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
-      });
-      hands.setOptions({
-        maxNumHands: maxHands,
-        modelComplexity: 1,
-        minDetectionConfidence: 0.6,
-        minTrackingConfidence: 0.55
-      });
-      hands.onResults((results: any) => {
-        if (cancelled) return;
+    const fallbackTimer = window.setTimeout(() => setLoading(false), 7000);
+    const stop = startHandTracking(video, {
+      maxHands,
+      onError: () => {
+        rawHandsRef.current = [];
+        setCameraError(true);
+        setLoading(false);
+      },
+      onResults: (results: any) => {
         setLoading(false);
         const list = results.multiHandLandmarks || [];
         const handed = results.multiHandedness || [];
         rawHandsRef.current = list.map((lm: any, i: number) => ({ lm, handed: handed[i]?.label || '' }));
         if (list.length) markActivity();
-      });
-      camera = new window.Camera(video, {
-        onFrame: async () => {
-          if (!cancelled && hands) await hands.send({ image: video });
-        },
-        width: 1280,
-        height: 720
-      });
-      camera.start().catch(() => {
-        if (!cancelled) {
-          setCameraError(true);
-          setLoading(false);
-        }
-      });
-    } else {
-      setCameraError(true);
-      setLoading(false);
-    }
-
+      }
+    });
     return () => {
-      cancelled = true;
       window.clearTimeout(fallbackTimer);
-      try { camera?.stop(); } catch {}
-      try { hands?.close(); } catch {}
+      stop();
     };
   }, [maxHands]);
 
@@ -280,10 +257,16 @@ export const GestureGameShell: React.FC<ShellProps> = ({
       canvas.height = Math.round(h * dpr);
       canvas.style.width = `${w}px`;
       canvas.style.height = `${h}px`;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      sizeRef.current = { w, h };
+      const zoom = Math.max(0.6, Math.min(3, Math.min(w, h) / 760));
+      ctx.setTransform(dpr * zoom, 0, 0, dpr * zoom, 0, 0);
+      sizeRef.current = { w: w / zoom, h: h / zoom, zoom };
+    };
+    const fitSafeTop = () => {
+      const hud = hudRef.current;
+      if (hud) gameRef.current!.safeTop = (hud.offsetTop + hud.offsetHeight) / sizeRef.current.zoom;
     };
     fit();
+    fitSafeTop();
     gameRef.current!.reset(sizeRef.current.w, sizeRef.current.h);
 
     const ro = new ResizeObserver(fit);
@@ -305,10 +288,11 @@ export const GestureGameShell: React.FC<ShellProps> = ({
       ctx.fillStyle = '#05070c';
       ctx.fillRect(0, 0, W, H);
       const video = videoRef.current;
-      if (video && video.readyState >= 2) {
+      const view = video?.videoWidth ? coverView(video.videoWidth, video.videoHeight, W, H) : null;
+      if (video && view && video.readyState >= 2) {
         ctx.translate(W, 0);
         ctx.scale(-1, 1);
-        ctx.drawImage(video, 0, 0, W, H);
+        ctx.drawImage(video, view.sx, view.sy, view.sw, view.sh, 0, 0, W, H);
       }
       ctx.restore();
       ctx.fillStyle = `rgba(5,7,12,${videoDim})`;
@@ -316,10 +300,10 @@ export const GestureGameShell: React.FC<ShellProps> = ({
 
       // 2. Build hand input.
       const raw = rawHandsRef.current;
-      const aspect = video?.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : 16 / 9;
+      const videoAspect = video?.videoWidth ? video.videoWidth / video.videoHeight : 16 / 9;
       const hands: TrackedHand[] = raw.map((h, i) => {
-        const pts = h.lm.map((p) => ({ x: (1 - p.x) * W, y: p.y * H }));
-        const result = classifiersRef.current[i].classify(h.lm, W, H, aspect);
+        const pts = (view ? view.map(h.lm) : h.lm).map((p) => ({ x: (1 - p.x) * W, y: p.y * H }));
+        const result = classifiersRef.current[i].classify(h.lm, W, H, videoAspect);
         const handSize = Math.hypot(pts[0].x - pts[9].x, pts[0].y - pts[9].y) || 1;
         const prev = smoothRef.current[i];
         const wasPinching = prev?.pinching ?? false;
@@ -446,6 +430,7 @@ export const GestureGameShell: React.FC<ShellProps> = ({
 
       if (now - lastHudPush > 100) {
         lastHudPush = now;
+        fitSafeTop();
         setHud({ ...game.hud() });
       }
     };
@@ -460,7 +445,8 @@ export const GestureGameShell: React.FC<ShellProps> = ({
   // --- Pointer fallback (mouse / touch) ----------------------------------
   const toLocal = (e: React.PointerEvent) => {
     const rect = canvasRef.current!.getBoundingClientRect();
-    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    const { zoom } = sizeRef.current;
+    return { x: (e.clientX - rect.left) / zoom, y: (e.clientY - rect.top) / zoom };
   };
   const onPointerMove = (e: React.PointerEvent) => {
     Object.assign(pointerRef.current, toLocal(e), { active: true });
@@ -497,11 +483,11 @@ export const GestureGameShell: React.FC<ShellProps> = ({
       />
 
       {/* HUD: left */}
-      <div className="absolute top-14 sm:top-20 left-3 sm:left-5 z-30 flex flex-col gap-2 pointer-events-none">
+      <div ref={hudRef} className="absolute top-2 sm:top-4 left-2 sm:left-5 z-30 flex flex-col gap-1.5 sm:gap-2 pointer-events-none max-w-[60%]">
         <div className="flex items-center gap-2 bg-[#0b0f18]/85 backdrop-blur-md px-3 py-2 rounded-2xl border border-white/10 shadow-xl">
           <SysolMark size={26} />
           <div>
-            <p className="text-[9px] uppercase tracking-[0.2em] font-bold" style={{ color: accent }}>{title}</p>
+            <p className="text-[0.5625rem] uppercase tracking-[0.2em] font-bold" style={{ color: accent }}>{title}</p>
             <p className="text-xl sm:text-2xl font-black leading-none text-white tabular-nums">{hud.score.toLocaleString()}</p>
           </div>
         </div>
@@ -533,20 +519,20 @@ export const GestureGameShell: React.FC<ShellProps> = ({
             </div>
           )}
         </div>
-        <div className="flex items-center gap-1.5 text-[10px] text-slate-400 bg-black/40 rounded-full px-2 py-0.5 w-fit">
+        <div className="flex items-center gap-1.5 text-[0.625rem] text-slate-400 bg-black/40 rounded-full px-2 py-0.5 w-fit [@media(max-height:480px)]:hidden">
           <Trophy className="w-3 h-3 text-amber-400" /> Top score {best.toLocaleString()}
         </div>
-        {!loading && cameraError && (
-          <div className="flex items-center gap-1.5 text-[10px] text-amber-200 bg-amber-500/15 border border-amber-500/40 rounded-full px-2 py-0.5 w-fit">
+        {!loading && cameraError && phase !== 'play' && (
+          <div className="flex items-center gap-1.5 text-[0.625rem] text-amber-200 bg-amber-500/15 border border-amber-500/40 rounded-full px-2 py-0.5 w-fit">
             <CameraOff className="w-3 h-3" /> No camera: mouse / touch mode
           </div>
         )}
       </div>
 
       {/* HUD: right */}
-      <div className="absolute top-14 sm:top-20 right-3 sm:right-5 z-30 flex flex-col items-end gap-2">
+      <div className="absolute top-2 sm:top-4 right-2 sm:right-5 z-30 flex flex-col items-end gap-2">
         <div className="flex items-center gap-2">
-          <GenTechBadge compact />
+          <GenTechBadge compact className="max-[379px]:hidden" />
           <button
             onClick={toggleMute}
             className="p-2 rounded-full bg-[#0b0f18]/85 border border-white/10 text-slate-300 hover:bg-white/10"
@@ -559,20 +545,20 @@ export const GestureGameShell: React.FC<ShellProps> = ({
         {phase === 'play' && !over && (
           <button
             onClick={() => setShowControls((v) => !v)}
-            className="px-2.5 py-1 rounded-full bg-[#0b0f18]/85 border border-white/10 text-[11px] font-bold text-slate-300 hover:bg-white/10"
+            className="px-2.5 py-1 rounded-full bg-[#0b0f18]/85 border border-white/10 text-[0.6875rem] font-bold text-slate-300 hover:bg-white/10"
           >
             {showControls ? 'Hide controls' : '? Controls'}
           </button>
         )}
         {phase === 'play' && showControls && (
-          <div className="hidden sm:flex flex-col gap-1 bg-[#0b0f18]/80 backdrop-blur-md rounded-2xl border border-white/10 p-2.5 pointer-events-none">
+          <div className="flex flex-col gap-1 bg-[#0b0f18]/80 backdrop-blur-md rounded-2xl border border-white/10 p-2.5 pointer-events-none">
             {controls.map((c) => (
-              <div key={c.label} className="flex items-center gap-2 text-[11px] text-slate-300">
+              <div key={c.label} className="flex items-center gap-2 text-[0.6875rem] text-slate-300">
                 <span className="text-base w-5 text-center">{c.icon}</span>
                 <span>{c.label}</span>
               </div>
             ))}
-            <div className="flex items-center gap-2 text-[11px] text-slate-500 border-t border-white/10 pt-1 mt-0.5">
+            <div className="flex items-center gap-2 text-[0.6875rem] text-slate-500 border-t border-white/10 pt-1 mt-0.5">
               <span className="text-base w-5 text-center">🖐️</span>
               <span>Hold still 5s to exit</span>
             </div>
@@ -582,7 +568,7 @@ export const GestureGameShell: React.FC<ShellProps> = ({
 
       {/* Centre message */}
       {hud.message && phase === 'play' && !over && (
-        <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-30 pointer-events-none px-4 py-2 rounded-full bg-[#0b0f18]/85 border border-white/15 text-sm font-bold text-white shadow-xl whitespace-nowrap">
+        <div className="absolute bottom-16 left-1/2 -translate-x-1/2 z-30 pointer-events-none px-4 py-2 rounded-2xl bg-[#0b0f18]/85 border border-white/15 text-sm font-bold text-white text-center shadow-xl w-max max-w-[92%]">
           {hud.message}
         </div>
       )}
@@ -602,13 +588,14 @@ export const GestureGameShell: React.FC<ShellProps> = ({
 
       {/* Intro: how to play */}
       {!loading && phase === 'intro' && (
-        <div className="absolute inset-0 z-40 flex items-center justify-center bg-[#05070c]/75 backdrop-blur-sm p-4">
-          <div className="w-full max-w-lg rounded-3xl border border-white/15 bg-[#0b0f18]/95 p-6 sm:p-8 text-center shadow-2xl">
-            <div className="text-6xl mb-2">{icon}</div>
-            <p className="text-[10px] uppercase tracking-[0.3em] font-bold text-slate-400 mb-1">How to play</p>
+        <div className="absolute inset-0 z-40 flex justify-center bg-[#05070c]/75 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto">
+          <div className="w-full max-w-lg rounded-3xl border border-white/15 bg-[#0b0f18]/95 p-4 sm:p-8 text-center shadow-2xl my-auto [@media(max-height:480px)]:max-w-3xl [@media(max-height:480px)]:p-4 [@media(max-height:480px)]:flex [@media(max-height:480px)]:items-center [@media(max-height:480px)]:gap-6">
+            <div className="flex-1 min-w-0">
+            <div className="text-4xl sm:text-6xl mb-2 [@media(max-height:480px)]:hidden">{icon}</div>
+            <p className="text-[0.625rem] uppercase tracking-[0.3em] font-bold text-slate-400 mb-1">How to play</p>
             <h2 className="text-3xl sm:text-4xl font-black text-white mb-2">{title}</h2>
             <p className="text-sm sm:text-base text-slate-300 mb-5">{tagline}</p>
-            <div className="grid grid-cols-2 gap-2 mb-6 text-left">
+            <div className="grid grid-cols-2 gap-2 mb-4 sm:mb-6 [@media(max-height:480px)]:mb-0 text-left">
               {controls.map((c) => (
                 <div key={c.label} className="flex items-center gap-2 rounded-2xl bg-white/5 border border-white/10 px-3 py-2.5">
                   <span className="text-2xl">{c.icon}</span>
@@ -616,8 +603,9 @@ export const GestureGameShell: React.FC<ShellProps> = ({
                 </div>
               ))}
             </div>
-            <div className="flex flex-col items-center gap-3">
-              <div className="relative w-24 h-24 flex items-center justify-center">
+            </div>
+            <div className="flex flex-col items-center gap-3 [@media(max-height:480px)]:w-52 [@media(max-height:480px)]:shrink-0">
+              <div className={`relative w-24 h-24 items-center justify-center ${cameraError ? 'hidden' : 'flex'}`}>
                 <svg className="absolute inset-0 -rotate-90" viewBox="0 0 96 96">
                   <circle cx="48" cy="48" r="42" stroke="rgba(255,255,255,0.12)" strokeWidth="6" fill="none" />
                   <circle
@@ -648,7 +636,7 @@ export const GestureGameShell: React.FC<ShellProps> = ({
         <div className="absolute inset-0 z-40 flex flex-col items-center justify-center pointer-events-none">
           <div
             key={countdown}
-            className="text-[9rem] sm:text-[12rem] font-black leading-none animate-ping-once"
+            className="text-[clamp(5rem,38vmin,24rem)] font-black leading-none animate-ping-once"
             style={{ color: accent, textShadow: `0 0 40px ${accent}` }}
           >
             {countdown > 0 ? countdown : 'GO!'}
@@ -660,9 +648,9 @@ export const GestureGameShell: React.FC<ShellProps> = ({
 
       {/* Results */}
       {over && (
-        <div className="absolute inset-0 z-40 flex items-center justify-center bg-[#05070c]/70 backdrop-blur-sm p-4 overflow-y-auto">
+        <div className="absolute inset-0 z-40 flex justify-center bg-[#05070c]/70 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto">
           <div className="w-full max-w-sm rounded-3xl border border-white/15 bg-[#0b0f18]/95 p-5 sm:p-6 text-center shadow-2xl my-auto">
-            <p className="text-[10px] uppercase tracking-[0.25em] font-bold mb-1" style={{ color: accent }}>{title}</p>
+            <p className="text-[0.625rem] uppercase tracking-[0.25em] font-bold mb-1" style={{ color: accent }}>{title}</p>
             <h2 className="text-3xl font-black text-white mb-1">{over.title}</h2>
             {over.subtitle && <p className="text-sm text-slate-400 mb-3">{over.subtitle}</p>}
             <p className="text-5xl font-black text-white tabular-nums mb-4">{over.score.toLocaleString()}</p>
@@ -682,7 +670,7 @@ export const GestureGameShell: React.FC<ShellProps> = ({
             >
               Choose another game
             </button>
-            <p className="text-[11px] text-slate-500 mt-3">Hold 👍 to replay · hold 🖐️ still to exit</p>
+            <p className="text-[0.6875rem] text-slate-500 mt-3">Hold 👍 to replay · hold 🖐️ still to exit</p>
           </div>
         </div>
       )}

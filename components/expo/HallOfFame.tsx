@@ -43,7 +43,7 @@ export const HallOfFame: React.FC<{ order: { id: string; icon: string }[] }> = (
               setConfirming(false);
             } else setConfirming(true);
           }}
-          className={`text-[11px] px-3 py-1.5 rounded-full border flex items-center gap-1.5 transition-colors ${
+          className={`text-[0.6875rem] px-3 py-1.5 rounded-full border flex items-center gap-1.5 transition-colors ${
             confirming ? 'border-rose-400 bg-rose-500/20 text-rose-200' : 'border-white/10 text-slate-500 hover:text-slate-300'
           }`}
           title="Staff: clear all scores for a new session"

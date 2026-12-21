@@ -113,11 +113,12 @@ class MathCatchGame implements GestureGame {
   cardH() {
     return Math.min(this.W, this.H) * 0.15;
   }
-  /** Keep the question card clear of the top game switcher. */
+  safeTop = 0;
+  /** Keep the question card clear of the score panel. */
   cardY() {
     // On narrow screens the score HUD spans the top-left, so drop the card below it.
-    const top = this.W < 760 ? 190 : 76;
-    return Math.max(this.H * 0.2, top + this.cardH() / 2);
+    const top = this.W < 900 ? this.safeTop + 14 : 14;
+    return Math.max(this.H * 0.16, top + this.cardH() / 2);
   }
 
   get level() {
@@ -258,7 +259,7 @@ class MathCatchGame implements GestureGame {
     const big = Math.min(W, H);
 
     // Question card
-    const cardW = W < 760 ? W * 0.9 : Math.min(W * 0.48, 520);
+    const cardW = W < 900 ? W * 0.9 : Math.min(W * (W < 1250 ? 0.4 : 0.48), 520);
     const cardH = this.cardH();
     const cx = W / 2;
     const cy = this.cardY();

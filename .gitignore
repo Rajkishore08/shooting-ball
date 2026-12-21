@@ -22,3 +22,13 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+.vercel
+
+# Copied from node_modules by scripts/copy-mediapipe.mjs
+public/mediapipe

@@ -4,7 +4,6 @@
  */
 
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { GoogleGenAI } from '@google/genai';
 import {
   Trophy,
   RotateCcw,
@@ -26,6 +25,8 @@ import {
   Timer
 } from 'lucide-react';
 import { sound } from '../services/soundService';
+import { coverView, startHandTracking, worldSize } from '../services/handTracking';
+import { askCoach } from '../services/coach';
 import { GestureClassifier, GestureDetectionResult } from '../services/gestureRecognizer';
 import { GestureType, Point } from '../types';
 import PalmExitOverlay from './PalmExitOverlay';
@@ -465,29 +466,15 @@ const FruitNinja: React.FC<FruitNinjaProps> = ({ onExitToPortal }) => {
 
   // AI Sensei Advice from Gemini
   const consultAiSensei = useCallback(async (currentScore: number, lvl: number, misses: number) => {
-    const apiKey = process.env.API_KEY || (import.meta as any).env?.VITE_GEMINI_API_KEY;
-    if (!apiKey) return;
-
     setAiSenseiThinking(true);
     try {
-      const ai = new GoogleGenAI({ apiKey });
-      const prompt = `
-        You are Master Genzo, a wise, energetic Japanese Fruit Ninja Sensei.
-        Player Status:
-        - Current Level: ${lvl} (${LEVEL_CONFIGS[lvl - 1]?.name})
-        - Current Score: ${currentScore} / Target ${LEVEL_CONFIGS[lvl - 1]?.targetScore}
-        - Lives remaining: ${MAX_LIVES - misses} / ${MAX_LIVES}
-        
-        Provide ONE short, charismatic sentence (under 16 words) with a tactical tip, encouraging remark, or martial arts wisdom.
-        Use fruit and katana metaphors.
-      `;
-
-      const res = await ai.models.generateContent({
-        model: 'gemini-2.5-flash',
-        contents: prompt
+      const reply = await askCoach({
+        type: 'fruit',
+        level: lvl,
+        score: currentScore,
+        target: LEVEL_CONFIGS[lvl - 1]?.targetScore ?? 0,
+        lives: MAX_LIVES - misses
       });
-
-      const reply = res.text?.trim();
       if (reply) {
         setAiSenseiAdvice(reply);
       }
@@ -759,12 +746,10 @@ const FruitNinja: React.FC<FruitNinjaProps> = ({ onExitToPortal }) => {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    canvas.width = container.clientWidth;
-    canvas.height = container.clientHeight;
+    const { width, height } = worldSize(container);
+    canvas.width = width;
+    canvas.height = height;
     nextWaveSpawnTimeRef.current = performance.now() + 1000;
-
-    let camera: any = null;
-    let hands: any = null;
 
     const onResults = (results: any) => {
       setLoading(false);
@@ -775,9 +760,10 @@ const FruitNinja: React.FC<FruitNinjaProps> = ({ onExitToPortal }) => {
         setTimeLeft(ROUND_TIME_LIMIT);
       }
 
-      if (canvas.width !== container.clientWidth || canvas.height !== container.clientHeight) {
-        canvas.width = container.clientWidth;
-        canvas.height = container.clientHeight;
+      const { width, height } = worldSize(container);
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
       }
 
       const now = performance.now();
@@ -798,8 +784,9 @@ const FruitNinja: React.FC<FruitNinjaProps> = ({ onExitToPortal }) => {
       ctx.clearRect(-20, -20, canvas.width + 40, canvas.height + 40);
 
       // Draw Webcam Feed with Dojo Ambient Vignette
-      if (results.image) {
-        ctx.drawImage(results.image, 0, 0, canvas.width, canvas.height);
+      const view = results.image ? coverView(results.image.width, results.image.height, canvas.width, canvas.height) : null;
+      if (view) {
+        ctx.drawImage(results.image, view.sx, view.sy, view.sw, view.sh, 0, 0, canvas.width, canvas.height);
       }
       ctx.fillStyle = 'rgba(18, 18, 18, 0.84)';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -859,12 +846,12 @@ const FruitNinja: React.FC<FruitNinjaProps> = ({ onExitToPortal }) => {
 
       if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
         markActivity();
-        const landmarks = results.multiHandLandmarks[0];
+        const landmarks = view ? view.map(results.multiHandLandmarks[0]) : results.multiHandLandmarks[0];
         detectedResult = classifierRef.current.classify(
           landmarks,
           canvas.width,
           canvas.height,
-          results.image?.height ? results.image.width / results.image.height : undefined
+          canvas.width / canvas.height
         );
 
         // Blade follows index finger tip or hand center
@@ -1112,34 +1099,7 @@ const FruitNinja: React.FC<FruitNinjaProps> = ({ onExitToPortal }) => {
       ctx.restore();
     };
 
-    if (window.Hands) {
-      hands = new window.Hands({
-        locateFile: (file: string) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
-      });
-      hands.setOptions({
-        maxNumHands: 1,
-        modelComplexity: 1,
-        minDetectionConfidence: 0.5,
-        minTrackingConfidence: 0.5
-      });
-      hands.onResults(onResults);
-
-      if (window.Camera) {
-        camera = new window.Camera(video, {
-          onFrame: async () => {
-            if (videoRef.current && hands) await hands.send({ image: videoRef.current });
-          },
-          width: 1280,
-          height: 720
-        });
-        camera.start();
-      }
-    }
-
-    return () => {
-      if (camera) camera.stop();
-      if (hands) hands.close();
-    };
+    return startHandTracking(video, { confidence: 0.5, framesWithoutCamera: true, onResults });
   }, [consultAiSensei]);
 
   // Touch & Pointer Slicing Controls (for Mobile & Tablet)
@@ -1333,7 +1293,7 @@ const FruitNinja: React.FC<FruitNinjaProps> = ({ onExitToPortal }) => {
   };
 
   return (
-    <div className="flex w-full h-screen bg-[#121212] overflow-hidden font-roboto text-[#e3e3e3] select-none">
+    <div className="flex w-full h-full bg-[#121212] overflow-hidden font-roboto text-[#e3e3e3] select-none">
       {/* Game Canvas Container */}
       <div ref={gameContainerRef} className="flex-1 relative h-full overflow-hidden">
         <video ref={videoRef} className="absolute hidden" playsInline />
@@ -1343,7 +1303,7 @@ const FruitNinja: React.FC<FruitNinjaProps> = ({ onExitToPortal }) => {
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerUp}
-          className="absolute inset-0 touch-none cursor-crosshair active:cursor-crosshair"
+          className="absolute inset-0 w-full h-full touch-none cursor-crosshair active:cursor-crosshair"
         />
 
         {/* Loading Spinner */}
@@ -1357,14 +1317,18 @@ const FruitNinja: React.FC<FruitNinjaProps> = ({ onExitToPortal }) => {
         )}
 
         {/* TOP-LEFT HUD: SCORE & LEVEL */}
-        <div className="absolute top-3 left-3 sm:top-6 sm:left-6 z-40 flex flex-col gap-2 sm:gap-3 pointer-events-auto">
+        <PalmExitOverlay progress={palmExitProgress} remainingSeconds={palmExitRemaining} />
+
+        {/* TOP BAR: score on the left, controls on the right, stacked when space is tight */}
+        <div className="absolute inset-x-0 top-0 z-40 p-2 sm:p-4 flex flex-wrap items-start justify-between gap-2 pointer-events-none">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3 pointer-events-auto">
           <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
             <div className="bg-[#1e1e1e]/90 backdrop-blur-md px-3 sm:px-5 py-2 sm:py-3 rounded-[24px] sm:rounded-[28px] border border-[#ff5722]/60 shadow-2xl flex items-center gap-2.5 sm:gap-4">
               <div className="bg-[#ff5722]/20 p-2 sm:p-2.5 rounded-full">
                 <Trophy className="w-4 h-4 sm:w-5 sm:h-5 text-[#ff5722]" />
               </div>
               <div>
-                <p className="text-[9px] sm:text-[10px] text-[#c4c7c5] uppercase tracking-wider font-semibold">
+                <p className="text-[0.5625rem] sm:text-[0.625rem] text-[#c4c7c5] uppercase tracking-wider font-semibold">
                   Level {level} Score
                 </p>
                 <p className="text-lg sm:text-2xl font-bold text-white leading-none">
@@ -1386,7 +1350,7 @@ const FruitNinja: React.FC<FruitNinjaProps> = ({ onExitToPortal }) => {
             >
               <Timer className={`w-4 h-4 sm:w-5 sm:h-5 ${timeLeft <= 10 ? 'text-red-400 animate-spin' : 'text-[#00e5ff]'}`} />
               <div>
-                <p className="text-[9px] sm:text-[10px] text-[#c4c7c5] uppercase tracking-wider font-semibold hidden sm:block">
+                <p className="text-[0.5625rem] sm:text-[0.625rem] text-[#c4c7c5] uppercase tracking-wider font-semibold hidden sm:block">
                   Time
                 </p>
                 <p className={`text-base sm:text-xl font-mono font-bold leading-none ${timeLeft <= 10 ? 'text-red-400' : 'text-[#00e5ff]'}`}>
@@ -1409,7 +1373,7 @@ const FruitNinja: React.FC<FruitNinjaProps> = ({ onExitToPortal }) => {
                 }`}
               />
               <div>
-                <p className="text-[9px] sm:text-[10px] text-[#c4c7c5] uppercase tracking-wider font-semibold hidden sm:block">
+                <p className="text-[0.5625rem] sm:text-[0.625rem] text-[#c4c7c5] uppercase tracking-wider font-semibold hidden sm:block">
                   Lives
                 </p>
                 <p className="text-base sm:text-xl font-bold leading-none text-white">
@@ -1421,14 +1385,11 @@ const FruitNinja: React.FC<FruitNinjaProps> = ({ onExitToPortal }) => {
           </div>
         </div>
 
-        {/* 5-SECOND PALM EXIT OVERLAY */}
-        <PalmExitOverlay progress={palmExitProgress} remainingSeconds={palmExitRemaining} />
-
         {/* TOP-RIGHT CONTROLS & LEVEL SELECTOR */}
-        <div className="absolute top-3 right-3 sm:top-5 sm:right-5 z-40 flex items-center gap-1.5 sm:gap-2 pointer-events-auto">
+        <div className="ml-auto flex items-center gap-1.5 sm:gap-2 pointer-events-auto">
           {/* LEVEL SELECTOR PILLS (LEVELS 1-5) */}
           <div className="flex items-center gap-1 bg-[#1e1e1e]/90 backdrop-blur-md p-1 rounded-full border border-[#444746] shadow-xl">
-            <span className="text-[10px] uppercase font-bold text-gray-400 px-1.5 hidden sm:inline">Lvls:</span>
+            <span className="text-[0.625rem] uppercase font-bold text-gray-400 px-1.5 hidden lg:inline">Lvls:</span>
             {[1, 2, 3, 4, 5].map((lvlNum) => (
               <button
                 key={lvlNum}
@@ -1472,14 +1433,15 @@ const FruitNinja: React.FC<FruitNinjaProps> = ({ onExitToPortal }) => {
             className="bg-[#1e1e1e]/90 backdrop-blur-md px-3 py-2 rounded-full border border-[#444746] hover:bg-[#2e2e2e] transition shadow-lg text-[#c4c7c5] hover:text-white flex items-center gap-1.5 text-xs font-semibold"
           >
             <HelpCircle className="w-4 h-4 text-[#ff5722]" />
-            <span className="hidden sm:inline">Gestures</span>
+            <span className="hidden lg:inline">Gestures</span>
           </button>
+        </div>
         </div>
 
         {/* BOTTOM BLADE THEME SELECTOR */}
-        <div className="absolute bottom-2 left-2 sm:bottom-3 sm:left-6 z-40 max-w-[calc(100vw-16px)] overflow-x-auto">
+        <div className="absolute bottom-2 left-2 sm:bottom-3 sm:left-6 z-40 max-w-[calc(100%-1rem)] overflow-x-auto no-scrollbar">
           <div className="bg-[#1e1e1e]/85 backdrop-blur-md px-2.5 py-1 sm:px-3.5 sm:py-1.5 rounded-full border border-[#444746]/70 shadow-lg flex items-center gap-1 sm:gap-1.5">
-            <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-gray-400 pl-1 pr-0.5">
+            <span className="text-[0.5625rem] sm:text-[0.625rem] font-bold uppercase tracking-wider text-gray-400 pl-1 pr-0.5">
               Blade:
             </span>
             {(['cyan', 'fire', 'sakura', 'gold'] as BladeTheme[]).map((themeKey) => {
@@ -1489,7 +1451,7 @@ const FruitNinja: React.FC<FruitNinjaProps> = ({ onExitToPortal }) => {
                 <button
                   key={themeKey}
                   onClick={() => setBladeTheme(themeKey)}
-                  className={`px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full flex items-center gap-1 font-bold text-[10px] sm:text-[11px] transition-all ${
+                  className={`px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full flex items-center gap-1 font-bold text-[0.625rem] sm:text-[0.6875rem] transition-all ${
                     isSel
                       ? 'bg-white text-black shadow-md scale-105'
                       : 'bg-[#2a2a2a]/90 text-[#c4c7c5] hover:bg-[#383838] hover:text-white'
@@ -1509,7 +1471,7 @@ const FruitNinja: React.FC<FruitNinjaProps> = ({ onExitToPortal }) => {
         {/* LEVEL CLEARED MODAL */}
         {isLevelCleared && (
           <div className="absolute inset-0 bg-black/60 backdrop-blur-sm z-50 flex flex-col items-center justify-center p-4">
-            <div className="bg-[#1e1e1e] p-8 rounded-3xl border border-[#ff5722] shadow-2xl text-center max-w-sm w-full max-h-[92vh] overflow-y-auto animate-in fade-in zoom-in duration-300">
+            <div className="bg-[#1e1e1e] p-5 sm:p-8 rounded-3xl border border-[#ff5722] shadow-2xl text-center max-w-sm w-full max-h-full overflow-y-auto animate-in fade-in zoom-in duration-300">
               <div className="flex justify-center gap-2 mb-3">
                 {[1, 2, 3].map((s) => (
                   <Star
@@ -1565,7 +1527,7 @@ const FruitNinja: React.FC<FruitNinjaProps> = ({ onExitToPortal }) => {
         {/* GAME OVER MODAL */}
         {isGameOver && (
           <div className="absolute inset-0 bg-black/75 backdrop-blur-md z-50 flex flex-col items-center justify-center p-4">
-            <div className="bg-[#1e1e1e] p-8 rounded-3xl border border-[#ef5350] shadow-2xl text-center max-w-sm w-full max-h-[92vh] overflow-y-auto animate-in fade-in zoom-in duration-300">
+            <div className="bg-[#1e1e1e] p-5 sm:p-8 rounded-3xl border border-[#ef5350] shadow-2xl text-center max-w-sm w-full max-h-full overflow-y-auto animate-in fade-in zoom-in duration-300">
               <div className="text-4xl mb-3">{gameOverReason === 'timeout' ? '⏰' : '💀'}</div>
               <h2 className="text-2xl font-bold text-[#ef5350] mb-1">
                 {gameOverReason === 'timeout' ? "Time's Up!" : 'Trial Ended!'}
@@ -1576,7 +1538,7 @@ const FruitNinja: React.FC<FruitNinjaProps> = ({ onExitToPortal }) => {
                   : 'You ran out of 15 lives or struck a deadly bomb!'}
               </p>
               <div className="bg-[#2a2a2a] p-3 rounded-2xl mb-4">
-                <p className="text-[10px] uppercase font-bold text-gray-400">
+                <p className="text-[0.625rem] uppercase font-bold text-gray-400">
                   Final Score
                 </p>
                 <p className="text-3xl font-extrabold text-white">
@@ -1604,7 +1566,7 @@ const FruitNinja: React.FC<FruitNinjaProps> = ({ onExitToPortal }) => {
         {/* GESTURE GUIDE MODAL */}
         {showGuide && (
           <div className="absolute inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-            <div className="bg-[#1e1e1e] border border-[#444746] rounded-3xl p-6 max-w-md w-full shadow-2xl">
+            <div className="bg-[#1e1e1e] border border-[#444746] rounded-3xl p-4 sm:p-6 max-w-md w-full max-h-full overflow-y-auto shadow-2xl">
               <div className="flex items-center justify-between mb-4 pb-3 border-b border-[#333]">
                 <div className="flex items-center gap-2">
                   <Swords className="w-5 h-5 text-[#ff5722]" />

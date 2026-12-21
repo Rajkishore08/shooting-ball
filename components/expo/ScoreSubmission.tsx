@@ -82,7 +82,7 @@ export const ScoreSubmission: React.FC<Props> = ({ gameId, score, accent = '#22d
 
       {top.length > 0 && (
         <div className="rounded-2xl bg-white/5 border border-white/10 p-2.5">
-          <p className="text-[10px] uppercase tracking-[0.2em] font-bold text-slate-400 mb-1.5 px-1">Leaderboard</p>
+          <p className="text-[0.625rem] uppercase tracking-[0.2em] font-bold text-slate-400 mb-1.5 px-1">Leaderboard</p>
           {top.map((e, i) => (
             <div
               key={e.id}

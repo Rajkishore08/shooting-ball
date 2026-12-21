@@ -45,11 +45,16 @@ class NeonRallyGame implements GestureGame {
   get ballR() { return Math.max(8, Math.min(this.W, this.H) * 0.014); }
   get baseSpeed() { return this.L * 0.55; }
 
+  safeTop = 0;
+  inset = 0;
+
   layout(W: number, H: number) {
     this.W = W;
     this.H = H;
     this.horizontal = W >= H * 0.9;
-    this.L = this.horizontal ? W : H;
+    // Upright screens: keep the AI's end of the court below the score panel.
+    this.inset = this.horizontal ? 0 : this.safeTop;
+    this.L = this.horizontal ? W : H - this.inset;
     this.S = this.horizontal ? H : W;
   }
 
@@ -116,7 +121,7 @@ class NeonRallyGame implements GestureGame {
   }
 
   update(ctx: CanvasRenderingContext2D, W: number, H: number, dt: number, now: number, input: FrameInput) {
-    if (W !== this.W || H !== this.H) {
+    if (W !== this.W || H !== this.H || (!this.horizontal && Math.abs(this.safeTop - this.inset) > 8)) {
       const oldS = this.S;
       const oldL = this.L;
       this.layout(W, H);

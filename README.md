@@ -51,7 +51,7 @@ Scores are stored in this browser's `localStorage`, so they stay on the expo mac
 npm install
 ```
 
-Create a `.env` file (only needed for the Gemini coach features):
+Create a `.env` file (optional, only for the Gemini coach; used by the server function, never sent to the browser):
 
 ```env
 GEMINI_API_KEY=your_google_gemini_api_key
@@ -76,7 +76,8 @@ components/gesture/
   fx.ts                         particles, floating text, cursor helpers
 components/games/               Star Pilot, Sky Pop, Neon Rally, Hand Duel
 components/FruitNinja.tsx …     original games
-services/                       gesture classifier, procedural sound, Gemini client
+services/                       camera + hand tracking, gesture classifier, sound, scores, coach client
+api/coach.js                    server function that talks to Gemini
 ```
 
 ### Adding a new gesture game
@@ -86,12 +87,21 @@ Implement the `GestureGame` interface (`reset`, `update`, `hud`, `isOver`, optio
 
 ## 🌐 Deploy to Vercel
 
-1. Push this repository to GitHub and import it in Vercel.
-2. Add the `GEMINI_API_KEY` environment variable.
-3. Deploy; `vercel.json` builds with Vite.
+1. In Vercel choose **Add New → Project** and import this repository. `vercel.json` already sets the framework, build and output; leave the defaults.
+2. Optional: under **Environment Variables** add `GEMINI_API_KEY` to turn on the AI coach in Fruit Ninja and Angry Birds. Without it those games use built-in tips.
+3. Deploy, open the site and allow the camera. Cameras only work over HTTPS, which Vercel provides.
+
+How it fits together:
+- `api/coach.js` is a server function that calls Gemini. The key stays on the server and is never in the browser code. It only answers this site's own pages and limits each visitor to about 20 requests a minute. That limit is best effort, so also set a quota on the key in Google AI Studio.
+- Hand-tracking files are pinned in `package-lock.json` and copied into the site at build time (`scripts/copy-mediapipe.mjs`), so there is no CDN to go down.
+- Each game loads only when it is opened.
+
+## 📱 Screen sizes
+
+Phones (upright and sideways), tablets, laptops and large displays are supported. Game worlds are drawn at a consistent size and zoomed to the screen, the camera picture is cropped rather than stretched, and interface text grows on large displays.
 
 ## 🛠️ Tech stack
-React 19 · TypeScript · Vite · MediaPipe Hands · Google Gemini (`@google/genai`) · Tailwind CSS · Web Audio API
+React 19 · TypeScript · Vite · MediaPipe Hands · Google Gemini (server function) · Tailwind CSS · Web Audio API
 
 ---
 

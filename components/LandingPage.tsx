@@ -6,18 +6,12 @@
 import React, { useRef, useEffect, useState } from 'react';
 import { Sparkles, Swords, Target, CircleDot, Hand, ThumbsUp, Camera, Volume2, VolumeX, Shield, Play, Flame } from 'lucide-react';
 import { sound } from '../services/soundService';
+import { startHandTracking } from '../services/handTracking';
 import { GestureClassifier } from '../services/gestureRecognizer';
 import { BRAND, BrandFooter, GenTechBadge, SysolLogo } from './brand/Brand';
 import HallOfFame from './expo/HallOfFame';
 import { toggleFullscreen } from '../services/expo';
 import { Maximize } from 'lucide-react';
-
-declare global {
-  interface Window {
-    Hands: any;
-    Camera: any;
-  }
-}
 
 export type SelectedGame =
   | 'fruitninja'
@@ -214,6 +208,7 @@ const GAMES: GameCardInfo[] = [
 export const LandingPage: React.FC<LandingPageProps> = ({ onSelectGame }) => {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [cameraActive, setCameraActive] = useState<boolean>(false);
+  const [cameraFailed, setCameraFailed] = useState<boolean>(false);
   const [handDetected, setHandDetected] = useState<boolean>(false);
   const [cursorPos, setCursorPos] = useState<{ x: number; y: number } | null>(null);
   const [detectedGesture, setDetectedGesture] = useState<string>('idle');
@@ -229,30 +224,18 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onSelectGame }) => {
 
   // Initialize MediaPipe Hands for Game Selection
   useEffect(() => {
-    let camera: any = null;
-    let hands: any = null;
-    let isCancelled = false;
+    const video = videoRef.current;
+    if (!video) return;
     const classifier = new GestureClassifier();
 
-    const initTracking = async () => {
-      const video = videoRef.current;
-      if (!video || !window.Hands || !window.Camera) return;
-
-      try {
-        hands = new window.Hands({
-          locateFile: (file: string) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
-        });
-
-        hands.setOptions({
-          maxNumHands: 1,
-          modelComplexity: 1,
-          minDetectionConfidence: 0.65,
-          minTrackingConfidence: 0.65
-        });
-
-        hands.onResults((results: any) => {
-          if (isCancelled) return;
-
+    return startHandTracking(video, {
+      confidence: 0.65,
+      onReady: () => setCameraActive(true),
+      onError: () => {
+        setCameraActive(false);
+        setCameraFailed(true);
+      },
+      onResults: (results: any) => {
           if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
             setHandDetected(true);
             const lm = results.multiHandLandmarks[0];
@@ -344,32 +327,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onSelectGame }) => {
             setHoverProgress(0);
             setDetectedGesture('idle');
           }
-        });
-
-        camera = new window.Camera(video, {
-          onFrame: async () => {
-            if (video && hands && !isCancelled) {
-              await hands.send({ image: video });
-            }
-          },
-          width: 640,
-          height: 480
-        });
-
-        await camera.start();
-        setCameraActive(true);
-      } catch (err) {
-        console.warn('MediaPipe Camera init failed on landing page:', err);
       }
-    };
-
-    initTracking();
-
-    return () => {
-      isCancelled = true;
-      if (camera) camera.stop();
-      if (hands) hands.close();
-    };
+    });
   }, [onSelectGame]);
 
   const toggleSound = () => {
@@ -429,7 +388,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onSelectGame }) => {
             )}
 
             {/* Gesture Badge */}
-            <div className="absolute -bottom-8 whitespace-nowrap px-2 py-0.5 rounded-full bg-black/80 backdrop-blur-md border border-white/20 text-[10px] font-bold tracking-wider text-cyan-300 shadow-lg">
+            <div className="absolute -bottom-8 whitespace-nowrap px-2 py-0.5 rounded-full bg-black/80 backdrop-blur-md border border-white/20 text-[0.625rem] font-bold tracking-wider text-cyan-300 shadow-lg">
               {detectedGesture === 'thumbs_up'
                 ? '👍 CONFIRM'
                 : detectedGesture === 'pinch'
@@ -443,11 +402,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onSelectGame }) => {
       )}
 
       {/* TOP HEADER BAR */}
-      <header className="relative z-20 flex items-center justify-between px-4 sm:px-8 py-5 border-b border-white/10 backdrop-blur-md bg-black/30">
+      <header className="relative z-20 flex items-center justify-between px-3 sm:px-8 py-3 sm:py-5 border-b border-white/10 backdrop-blur-md bg-black/30">
         <div className="flex items-center gap-3">
           <h1 className="sr-only">{BRAND.productLine}</h1>
           <SysolLogo size={40} subtitle="Gesture Arcade" />
-          <span className="hidden sm:inline-block px-2 py-0.5 rounded-full bg-white/10 text-[10px] font-semibold text-slate-300">
+          <span className="hidden sm:inline-block px-2 py-0.5 rounded-full bg-white/10 text-[0.625rem] font-semibold text-slate-300">
             {BRAND.version}
           </span>
           <GenTechBadge className="hidden md:inline-flex ml-2" />
@@ -457,18 +416,22 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onSelectGame }) => {
         <div className="flex items-center gap-2 sm:gap-4">
           <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/5 border border-white/10 text-xs">
             <Camera className={`w-3.5 h-3.5 ${cameraActive ? 'text-cyan-400 animate-pulse' : 'text-gray-400'}`} />
-            <span className="font-medium text-gray-300 text-[11px]">
+            <span className="font-medium text-gray-300 text-[0.6875rem]">
               {cameraActive
                 ? handDetected
                   ? 'Hand Tracked'
                   : 'Searching Hand...'
+                : cameraFailed
+                ? 'Tap to play'
                 : 'Connecting Camera...'}
             </span>
           </div>
 
           <button
             onClick={toggleFullscreen}
-            className="p-2 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-gray-300 transition-colors"
+            className={`p-2 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-gray-300 transition-colors ${
+              document.fullscreenEnabled || (document as any).webkitFullscreenEnabled ? '' : 'hidden' /* iPhone has no fullscreen */
+            }`}
             title="Toggle fullscreen (kiosk mode)"
             aria-label="Toggle fullscreen"
           >
@@ -485,7 +448,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onSelectGame }) => {
       </header>
 
       {/* HERO SECTION */}
-      <main className="relative z-10 max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-12 flex flex-col items-center text-center">
+      <main className="relative z-10 max-w-7xl mx-auto px-3 sm:px-6 py-6 sm:py-12 flex flex-col items-center text-center">
         {/* AR GESTURE INTERACTION BANNER */}
         <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/5 border border-white/10 text-xs text-gray-300 mb-6 backdrop-blur-md shadow-inner">
           <Sparkles className="w-4 h-4 text-amber-400 animate-spin" />
@@ -505,7 +468,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onSelectGame }) => {
         </p>
 
         {/* 3 GAME CARDS GRID */}
-        <div className="w-full grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 mb-12">
+        <div className="w-full grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6 mb-12">
           {GAMES.map((game) => {
             const isHovered = hoveredGame === game.id;
             return (
@@ -516,7 +479,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onSelectGame }) => {
                   sound.playVictory();
                   onSelectGame(game.id);
                 }}
-                className={`relative group rounded-3xl p-6 flex flex-col justify-between text-left transition-all duration-300 border cursor-pointer ${
+                className={`relative group rounded-3xl p-5 sm:p-6 flex flex-col justify-between text-left transition-all duration-300 border cursor-pointer ${
                   isHovered
                     ? 'border-white/60 bg-white/15 scale-[1.03] shadow-2xl shadow-cyan-500/20'
                     : 'border-white/10 bg-white/5 hover:border-white/30 hover:bg-white/10'
@@ -531,11 +494,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onSelectGame }) => {
                 <div>
                   <div className="flex items-center justify-between mb-4">
                     <div className="flex items-center gap-1.5">
-                      <span className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider border ${game.badgeColor}`}>
+                      <span className={`px-2.5 py-1 rounded-full text-[0.625rem] font-extrabold uppercase tracking-wider border ${game.badgeColor}`}>
                         {game.badge}
                       </span>
                       {game.isNew && (
-                        <span className="px-2 py-1 rounded-full text-[9px] font-black uppercase tracking-wider bg-gradient-to-r from-cyan-400 to-violet-400 text-black">
+                        <span className="px-2 py-1 rounded-full text-[0.5625rem] font-black uppercase tracking-wider bg-gradient-to-r from-cyan-400 to-violet-400 text-black">
                           New
                         </span>
                       )}
@@ -555,7 +518,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onSelectGame }) => {
                   {/* Feature Checklist */}
                   <div className="space-y-2 mb-6">
                     {game.features.map((feat, idx) => (
-                      <div key={idx} className="flex items-start gap-2 text-[11px] text-gray-400">
+                      <div key={idx} className="flex items-start gap-2 text-[0.6875rem] text-gray-400">
                         <span className="text-cyan-400 mt-0.5">✦</span>
                         <span>{feat}</span>
                       </div>
@@ -604,22 +567,22 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onSelectGame }) => {
             <div className="p-2.5 rounded-xl bg-black/30 border border-white/5">
               <span className="text-lg">☝️</span>
               <p className="font-bold text-white mt-1">Air Point & Hover</p>
-              <p className="text-[10px] text-gray-400">Move hand to aim or hover over games to charge launch</p>
+              <p className="text-[0.625rem] text-gray-400">Move hand to aim or hover over games to charge launch</p>
             </div>
             <div className="p-2.5 rounded-xl bg-black/30 border border-white/5">
               <span className="text-lg">👌</span>
               <p className="font-bold text-cyan-400 mt-1">Pinch & Pull</p>
-              <p className="text-[10px] text-gray-400">Pinch index & thumb to pull slingshot or instant-select game</p>
+              <p className="text-[0.625rem] text-gray-400">Pinch index & thumb to pull slingshot or instant-select game</p>
             </div>
             <div className="p-2.5 rounded-xl bg-black/30 border border-white/5">
               <span className="text-lg">🗡️</span>
               <p className="font-bold text-cyan-400 mt-1">Katana Swipe</p>
-              <p className="text-[10px] text-gray-400">Rapidly slash index finger across fruits to slice combos</p>
+              <p className="text-[0.625rem] text-gray-400">Rapidly slash index finger across fruits to slice combos</p>
             </div>
             <div className="p-2.5 rounded-xl bg-black/30 border border-white/5">
               <span className="text-lg">👍</span>
               <p className="font-bold text-amber-400 mt-1">Thumbs Up</p>
-              <p className="text-[10px] text-gray-400">Trigger Next Level or Restart Game on game over</p>
+              <p className="text-[0.625rem] text-gray-400">Trigger Next Level or Restart Game on game over</p>
             </div>
           </div>
         </div>

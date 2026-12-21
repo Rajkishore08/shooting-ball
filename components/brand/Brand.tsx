@@ -29,7 +29,7 @@ export const BRAND = {
 
 /** Sysol mark: a hexagon with an orbiting "S" swoosh. */
 export const SysolMark: React.FC<{ size?: number; className?: string }> = ({ size = 40, className = '' }) => (
-  <svg width={size} height={size} viewBox="0 0 48 48" className={className} aria-label="Sysol logo" role="img">
+  <svg style={{ width: `${size / 16}rem`, height: `${size / 16}rem` }} viewBox="0 0 48 48" className={className} aria-label="Sysol logo" role="img">
     <defs>
       <linearGradient id="sysol-grad" x1="0" y1="0" x2="1" y2="1">
         <stop offset="0%" stopColor={BRAND.colors.sysolCyan} />
@@ -66,12 +66,12 @@ export const SysolLogo: React.FC<{ size?: number; subtitle?: string; className?:
     <div className="leading-none">
       <div
         className="font-black tracking-[0.18em] text-transparent bg-clip-text bg-gradient-to-r from-cyan-300 via-indigo-300 to-violet-300"
-        style={{ fontSize: size * 0.55 }}
+        style={{ fontSize: `${(size * 0.55) / 16}rem` }}
       >
         SYSOL
       </div>
       {subtitle && (
-        <div className="text-[10px] font-semibold tracking-[0.25em] uppercase text-slate-400 mt-1">{subtitle}</div>
+        <div className="text-[0.625rem] font-semibold tracking-[0.25em] uppercase text-slate-400 mt-1">{subtitle}</div>
       )}
     </div>
   </div>
@@ -79,7 +79,7 @@ export const SysolLogo: React.FC<{ size?: number; subtitle?: string; className?:
 
 /** GenTech corporate mark: stacked chevrons in a rounded square. */
 export const GenTechMark: React.FC<{ size?: number }> = ({ size = 20 }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" aria-label="GenTech logo" role="img">
+  <svg style={{ width: `${size / 16}rem`, height: `${size / 16}rem` }} viewBox="0 0 24 24" aria-label="GenTech logo" role="img">
     <rect x="1" y="1" width="22" height="22" rx="6" fill="#0f172a" stroke={BRAND.colors.gentechSteel} strokeWidth="1.5" />
     <path d="M7 9 L12 6 L17 9" fill="none" stroke={BRAND.colors.gentechBlue} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
     <path d="M7 13 L12 10 L17 13" fill="none" stroke={BRAND.colors.gentechSteel} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
@@ -95,7 +95,7 @@ export const GenTechBadge: React.FC<{ compact?: boolean; className?: string }> =
     } ${className}`}
   >
     <GenTechMark size={compact ? 14 : 18} />
-    <span className={`${compact ? 'text-[9px]' : 'text-[10px]'} font-semibold tracking-[0.15em] uppercase text-slate-300`}>
+    <span className={`${compact ? 'text-[0.5625rem]' : 'text-[0.625rem]'} font-semibold tracking-[0.15em] uppercase text-slate-300`}>
       {compact ? BRAND.corporate : <>a <strong className="text-white">{BRAND.corporate}</strong> product</>}
     </span>
   </div>
