@@ -18,6 +18,19 @@
 | 🧠 | **Signal Recall** *(new)* | Memory game: watch a sequence of hand signs (✊ 🖐️ ✌️ ☝️ 👍) and repeat it. One more sign each round. |
 | ✊ | **Hand Duel** *(new)* | Rock-paper-scissors against an AI that learns your habits. Throw ✊ 🖐️ ✌️ on "SHOOT!". First to 3. |
 
+### 🥽 Virtual reality (Meta Quest)
+
+| | Game | How you play |
+|---|---|---|
+| 🏹 | **Sky Archer VR** | One hand holds a bow, the other grabs the string (trigger or pinch). Pull back, aim, let go. Purple crystals chain-explode. Left-handed option in the headset menu. 90 seconds. |
+| ⚛️ | **Reactor Rescue VR** | Grab floating cells and plug them into the port with the same colour and shape before the core overheats. Throw spiky red cells away. 100 seconds. |
+
+**To play on a Quest 2:** put on the headset, open its **Browser**, go to your deployed `https://` address, choose a VR game and press **Enter VR**. Nothing to install. Touch controllers and bare hands both work (turn on hand tracking in the Quest's settings). The game fits itself to the player's height and direction when a round starts, so students can sit or stand.
+
+VR needs HTTPS, so use the deployed site rather than a `http://` address on your network. On a laptop or phone both games have a flat preview.
+
+Scores are saved in the browser where they are played, so the headset and the laptop have separate leaderboards.
+
 ### Gestures that work everywhere
 - **Point** at a game card on the portal to charge and launch it; point at the top or bottom edge to scroll.
 - **👌 Pinch / 👍 thumbs up** over a card to launch it instantly.
@@ -28,6 +41,11 @@
 ## 🏟️ Expo / kiosk mode
 
 Built for a booth where a queue of students take turns:
+
+- **Player Pass:** type a name once on the menu and collect up to 3 stars in every game. Most stars overall leads the champions board. Star targets are in `STAR_SCORES` in `services/expo.ts`.
+- **Two-player Neon Rally:** raise two hands on the start card to play a friend, one on each side of the screen.
+- **Attract screen:** after 45 s with nobody around, the menu shows the games and scores to beat until someone waves.
+- **Works offline:** after one visit the arcade opens without internet. Play one camera game while online first, so the hand-tracking files are stored too.
 
 - **How-to-play card + "raise your hand to start"** before every new game, then a 3-2-1 countdown. Nobody needs instructions from staff.
 - **Short sessions:** every game ends in roughly 1–2 minutes (timed rounds, first-to-N matches or lives).
@@ -74,6 +92,7 @@ components/brand/Brand.tsx      Sysol + GenTech logos, names, colours (edit BRAN
 components/gesture/
   GestureGameShell.tsx          shared engine: camera, hand tracking, HUD, exit, game over
   fx.ts                         particles, floating text, cursor helpers
+components/vr/                   VR engine, Sky Archer, Reactor Rescue (three.js + WebXR)
 components/games/               Star Pilot, Sky Pop, Neon Rally, Hand Duel
 components/FruitNinja.tsx …     original games
 services/                       camera + hand tracking, gesture classifier, sound, scores, coach client

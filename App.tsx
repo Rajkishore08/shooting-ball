@@ -6,7 +6,7 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import LandingPage, { SelectedGame } from './components/LandingPage';
 import { SysolMark } from './components/brand/Brand';
-import { IDLE_RETURN_MS, markActivity, msSinceActivity } from './services/expo';
+import { IDLE_RETURN_MS, markActivity, msSinceActivity, setCurrentPlayer } from './services/expo';
 
 // Each game loads only when it is opened, so the menu appears quickly on phones.
 const FruitNinja = lazy(() => import('./components/FruitNinja'));
@@ -18,6 +18,8 @@ const HandDuel = lazy(() => import('./components/games/HandDuel'));
 const MathCatch = lazy(() => import('./components/games/MathCatch'));
 const SignalRecall = lazy(() => import('./components/games/SignalRecall'));
 const PalmKeeper = lazy(() => import('./components/games/PalmKeeper'));
+const SkyArcherVR = lazy(() => import('./components/vr/SkyArcherVR'));
+const ReactorRescueVR = lazy(() => import('./components/vr/ReactorRescueVR'));
 
 export type GameMode = 'landing' | SelectedGame;
 
@@ -38,7 +40,9 @@ const NAV: NavItem[] = [
   { id: 'mathcatch', label: 'Math Catch', icon: '🧮', activeClass: 'bg-sky-400 text-black', render: (exit) => <MathCatch key="mathcatch" onExitToPortal={exit} /> },
   { id: 'signalrecall', label: 'Signal Recall', icon: '🧠', activeClass: 'bg-purple-400 text-black', render: (exit) => <SignalRecall key="signalrecall" onExitToPortal={exit} /> },
   { id: 'neonrally', label: 'Neon Rally', icon: '🏓', activeClass: 'bg-lime-400 text-black', render: (exit) => <NeonRally key="neonrally" onExitToPortal={exit} /> },
-  { id: 'handduel', label: 'Hand Duel', icon: '✊', activeClass: 'bg-amber-400 text-black', render: (exit) => <HandDuel key="handduel" onExitToPortal={exit} /> }
+  { id: 'handduel', label: 'Hand Duel', icon: '✊', activeClass: 'bg-amber-400 text-black', render: (exit) => <HandDuel key="handduel" onExitToPortal={exit} /> },
+  { id: 'skyarcher', label: 'Sky Archer VR', icon: '🏹', activeClass: 'bg-cyan-300 text-black', render: (exit) => <SkyArcherVR key="skyarcher" onExitToPortal={exit} /> },
+  { id: 'reactorrescue', label: 'Reactor Rescue VR', icon: '⚛️', activeClass: 'bg-emerald-400 text-black', render: (exit) => <ReactorRescueVR key="reactorrescue" onExitToPortal={exit} /> }
 ];
 
 const IDLE_WARN_MS = 10_000;
@@ -72,6 +76,7 @@ const App: React.FC = () => {
       const idle = msSinceActivity();
       if (idle >= IDLE_RETURN_MS) {
         setIdleLeft(null);
+        setCurrentPlayer(''); // they left; the next visitor starts their own pass
         setGameMode('landing');
       } else if (idle >= IDLE_RETURN_MS - IDLE_WARN_MS) {
         setIdleLeft(Math.ceil((IDLE_RETURN_MS - idle) / 1000));
@@ -121,7 +126,7 @@ const App: React.FC = () => {
               aria-label={n.label}
             >
               <span>{n.icon}</span>
-              <span className={gameMode === n.id ? '' : 'hidden xl:inline'}>{n.label}</span>
+              <span className={gameMode === n.id ? '' : 'hidden 2xl:inline'}>{n.label}</span>
             </button>
           ))}
           </div>

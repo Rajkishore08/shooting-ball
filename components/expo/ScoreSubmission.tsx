@@ -8,7 +8,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { Trophy } from 'lucide-react';
-import { getLeaderboard, LeaderEntry, renameEntry, submitScore } from '../../services/expo';
+import { getLeaderboard, LeaderEntry, renameEntry, STAR_SCORES, starsFor, submitScore } from '../../services/expo';
 
 interface Props {
   gameId: string;
@@ -42,9 +42,21 @@ export const ScoreSubmission: React.FC<Props> = ({ gameId, score, accent = '#22d
 
   const myId = submitted.current?.id;
   const top = board.slice(0, compact ? 3 : 5);
+  const stars = starsFor(gameId, score);
+  const next = STAR_SCORES[gameId]?.[stars];
 
   return (
     <div className="w-full text-left">
+      <div className="text-center mb-3">
+        <p className="text-3xl leading-none tracking-widest" role="img" aria-label={`${stars} of 3 stars`}>
+          {[0, 1, 2].map((i) => (
+            <span key={i} className={i < stars ? 'text-amber-400' : 'text-slate-700'}>★</span>
+          ))}
+        </p>
+        <p className="text-[0.6875rem] text-slate-400 mt-1">
+          {next ? `${next.toLocaleString()} points for ${stars + 1} star${stars ? 's' : ''}` : 'All three stars. Try another game!'}
+        </p>
+      </div>
       {rank > 0 ? (
         <div className="rounded-2xl border p-3 mb-3" style={{ borderColor: `${accent}66`, background: `${accent}14` }}>
           <p className="text-sm font-black text-white flex items-center gap-2">

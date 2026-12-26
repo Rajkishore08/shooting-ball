@@ -4,13 +4,15 @@
  */
 
 import React, { useRef, useEffect, useState } from 'react';
-import { Sparkles, Swords, Target, CircleDot, Hand, ThumbsUp, Camera, Volume2, VolumeX, Shield, Play, Flame } from 'lucide-react';
+import { Camera, Hand, Volume2, VolumeX } from 'lucide-react';
 import { sound } from '../services/soundService';
 import { startHandTracking } from '../services/handTracking';
 import { GestureClassifier } from '../services/gestureRecognizer';
 import { BRAND, BrandFooter, GenTechBadge, SysolLogo } from './brand/Brand';
 import HallOfFame from './expo/HallOfFame';
-import { toggleFullscreen } from '../services/expo';
+import PlayerPass, { useScores } from './expo/PlayerPass';
+import AttractScreen from './expo/AttractScreen';
+import { getCurrentPlayer, getPlayerStars, markActivity, toggleFullscreen } from '../services/expo';
 import { Maximize } from 'lucide-react';
 
 export type SelectedGame =
@@ -22,7 +24,9 @@ export type SelectedGame =
   | 'handduel'
   | 'mathcatch'
   | 'signalrecall'
-  | 'palmkeeper';
+  | 'palmkeeper'
+  | 'skyarcher'
+  | 'reactorrescue';
 
 interface LandingPageProps {
   onSelectGame: (game: SelectedGame) => void;
@@ -32,181 +36,34 @@ interface GameCardInfo {
   id: SelectedGame;
   title: string;
   tagline: string;
+  icon: string;
   badge: string;
   badgeColor: string;
-  gradient: string;
-  icon: string;
-  features: string[];
-  bannerBg: string;
-  buttonClass: string;
-  isNew?: boolean;
+  kind: 'camera' | 'vr';
 }
 
 const GAMES: GameCardInfo[] = [
-  {
-    id: 'fruitninja',
-    title: 'Fruit Ninja AR',
-    tagline: 'Slice airborne fruits & dodge deadly bombs with your index finger blade!',
-    badge: 'NEW AR SLICER',
-    badgeColor: 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30',
-    gradient: 'from-emerald-500/20 via-teal-500/10 to-transparent hover:border-emerald-400/60',
-    icon: '🍉',
-    bannerBg: 'bg-gradient-to-br from-emerald-600 to-teal-800',
-    buttonClass: 'bg-emerald-500 hover:bg-emerald-400 text-black',
-    features: [
-      'Katana blade trail via index finger tracking',
-      'Fruit halves split along slice angle + juice splatters',
-      'Avoid 💣 bombs with 3-life strike system',
-      '5 Handcrafted Dojo Levels with Jutsu power-ups (✌️, ✊, 🖐️)'
-    ]
-  },
-  {
-    id: 'angrybirds',
-    title: 'Angry Birds AR',
-    tagline: 'Demolish greedy pig fortresses with parabolic slingshot physics!',
-    badge: 'CASCADE COLLAPSE',
-    badgeColor: 'bg-amber-500/20 text-amber-400 border-amber-500/30',
-    gradient: 'from-amber-500/20 via-orange-500/10 to-transparent hover:border-amber-400/60',
-    icon: '🎯',
-    bannerBg: 'bg-gradient-to-br from-amber-600 to-red-800',
-    buttonClass: 'bg-amber-400 hover:bg-amber-300 text-black',
-    features: [
-      'Realistic structural support & gravity collapse physics',
-      'Pinch & pull optical slingshot aiming',
-      '5 Bird types: Red Leader, Bomb Bird, Triple Split, Terence',
-      '4 Castle Levels with TNT chain reactions'
-    ]
-  },
-  {
-    id: 'starpilot',
-    title: 'Star Pilot',
-    tagline: 'Steer a starfighter with your fingertip through asteroid storms and drone swarms.',
-    badge: 'SPACE SHOOTER',
-    badgeColor: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30',
-    gradient: '',
-    icon: '🚀',
-    bannerBg: '',
-    buttonClass: 'bg-cyan-400 hover:bg-cyan-300 text-black',
-    isNew: true,
-    features: [
-      'Ship follows your index finger with auto-fire',
-      '👌 Pinch to unleash a screen-clearing Nova blast',
-      '✊ Fist raises a deflector shield',
-      '2-minute mission with waves, power-ups and a survival bonus'
-    ]
-  },
-  {
-    id: 'skypop',
-    title: 'Sky Pop',
-    tagline: 'Pop rising balloons with both hands before the 60-second clock runs out.',
-    badge: 'TWO-HAND PARTY',
-    badgeColor: 'bg-pink-500/20 text-pink-300 border-pink-500/30',
-    gradient: '',
-    icon: '🎈',
-    bannerBg: '',
-    buttonClass: 'bg-pink-400 hover:bg-pink-300 text-black',
-    isNew: true,
-    features: [
-      'Tracks two hands: every fingertip pops',
-      'Combo multipliers up to x5',
-      'Gold, freeze ❄ and +5s ⏱ balloons',
-      'Dodge spiked ✖ balloons or lose a life'
-    ]
-  },
-  {
-    id: 'palmkeeper',
-    title: 'Palm Keeper',
-    tagline: 'Be the goalkeeper! Shots fly out of the screen. Block them with your palms.',
-    badge: 'FULL BODY',
-    badgeColor: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30',
-    gradient: '',
-    icon: '🧤',
-    bannerBg: '',
-    buttonClass: 'bg-emerald-400 hover:bg-emerald-300 text-black',
-    isNew: true,
-    features: [
-      'Both palms act as goalkeeper gloves',
-      'Landing rings show where each shot is heading',
-      'Curving shots, double shots and golden balls',
-      '90-second shoot-out, 5 goals and you are out'
-    ]
-  },
-  {
-    id: 'mathcatch',
-    title: 'Math Catch',
-    tagline: 'Solve the sum and touch the right answer before it falls.',
-    badge: 'BRAIN · MATHS',
-    badgeColor: 'bg-sky-500/20 text-sky-300 border-sky-500/30',
-    gradient: '',
-    icon: '🧮',
-    bannerBg: '',
-    buttonClass: 'bg-sky-400 hover:bg-sky-300 text-black',
-    isNew: true,
-    features: [
-      'Rest a fingertip on an answer orb to choose it',
-      '3 levels: + and −, times tables, ÷ and squares',
-      'Speed and streak bonuses',
-      'Shows the right answer when you miss'
-    ]
-  },
-  {
-    id: 'signalrecall',
-    title: 'Signal Recall',
-    tagline: 'Watch a sequence of hand signs, then repeat it. One more sign every round.',
-    badge: 'BRAIN · MEMORY',
-    badgeColor: 'bg-purple-500/20 text-purple-300 border-purple-500/30',
-    gradient: '',
-    icon: '🧠',
-    bannerBg: '',
-    buttonClass: 'bg-purple-400 hover:bg-purple-300 text-black',
-    isNew: true,
-    features: [
-      'Five signs: ✊ 🖐️ ✌️ ☝️ 👍',
-      'Sequences speed up as they grow',
-      'Two lives: a miss replays the sequence',
-      'Great for teaching hand-tracking basics'
-    ]
-  },
-  {
-    id: 'neonrally',
-    title: 'Neon Rally',
-    tagline: 'A glowing paddle duel against the Sysol AI. Your hand is the paddle.',
-    badge: 'VS AI',
-    badgeColor: 'bg-lime-500/20 text-lime-300 border-lime-500/30',
-    gradient: '',
-    icon: '🏓',
-    bannerBg: '',
-    buttonClass: 'bg-lime-400 hover:bg-lime-300 text-black',
-    isNew: true,
-    features: [
-      'Paddle mirrors your hand in real time',
-      '👌 Pinch on contact for a fiery power smash',
-      'Edge hits and hand speed add spin',
-      'Adapts to landscape and portrait screens'
-    ]
-  },
-  {
-    id: 'handduel',
-    title: 'Hand Duel',
-    tagline: 'Rock, paper, scissors against an AI that learns your habits.',
-    badge: 'GESTURE BATTLE',
-    badgeColor: 'bg-amber-500/20 text-amber-300 border-amber-500/30',
-    gradient: '',
-    icon: '✊',
-    bannerBg: '',
-    buttonClass: 'bg-amber-400 hover:bg-amber-300 text-black',
-    isNew: true,
-    features: [
-      'Throw ✊ 🖐️ ✌️ on "SHOOT!" in front of the camera',
-      'AI predicts your favourite moves',
-      'Win streak bonuses, first to 3 rounds',
-      'Tap buttons as a no-camera fallback'
-    ]
-  }
+  { id: 'fruitninja', title: 'Fruit Ninja AR', tagline: 'Slash flying fruit with your fingertip and dodge the bombs.', icon: '🍉', badge: 'ACTION', badgeColor: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30', kind: 'camera' },
+  { id: 'angrybirds', title: 'Angry Birds AR', tagline: 'Pinch, pull and let go to knock down the fortress.', icon: '🎯', badge: 'AIM', badgeColor: 'bg-amber-500/20 text-amber-300 border-amber-500/30', kind: 'camera' },
+  { id: 'starpilot', title: 'Star Pilot', tagline: 'Steer a starfighter with one finger. Pinch to unleash a Nova.', icon: '🚀', badge: 'ACTION', badgeColor: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30', kind: 'camera' },
+  { id: 'skypop', title: 'Sky Pop', tagline: 'Pop rising balloons with both hands before time runs out.', icon: '🎈', badge: 'TWO HANDS', badgeColor: 'bg-pink-500/20 text-pink-300 border-pink-500/30', kind: 'camera' },
+  { id: 'palmkeeper', title: 'Palm Keeper', tagline: 'You are the goalkeeper. Block every shot with your palms.', icon: '🧤', badge: 'FULL BODY', badgeColor: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30', kind: 'camera' },
+  { id: 'neonrally', title: 'Neon Rally', tagline: 'Your hand is the paddle. Play the AI or a friend.', icon: '🏓', badge: '1–2 PLAYERS', badgeColor: 'bg-lime-500/20 text-lime-300 border-lime-500/30', kind: 'camera' },
+  { id: 'mathcatch', title: 'Math Catch', tagline: 'Solve the sum and touch the right answer before it falls.', icon: '🧮', badge: 'MATHS', badgeColor: 'bg-sky-500/20 text-sky-300 border-sky-500/30', kind: 'camera' },
+  { id: 'signalrecall', title: 'Signal Recall', tagline: 'Remember the hand signs and copy them back in order.', icon: '🧠', badge: 'MEMORY', badgeColor: 'bg-purple-500/20 text-purple-300 border-purple-500/30', kind: 'camera' },
+  { id: 'handduel', title: 'Hand Duel', tagline: 'Rock, paper, scissors against an AI that learns your habits.', icon: '✊', badge: 'VS AI', badgeColor: 'bg-amber-500/20 text-amber-300 border-amber-500/30', kind: 'camera' },
+  { id: 'skyarcher', title: 'Sky Archer VR', tagline: 'Draw a light bow and shatter crystals from a platform in the sky.', icon: '🏹', badge: 'META QUEST', badgeColor: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30', kind: 'vr' },
+  { id: 'reactorrescue', title: 'Reactor Rescue VR', tagline: 'Grab energy cells with your hands and save the reactor.', icon: '⚛️', badge: 'META QUEST', badgeColor: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30', kind: 'vr' }
+];
+
+const SECTIONS: { kind: GameCardInfo['kind']; title: string; note: string }[] = [
+  { kind: 'camera', title: 'Hand gesture games', note: 'Played with your camera' },
+  { kind: 'vr', title: 'Virtual reality', note: 'For Meta Quest, or try them on this screen' }
 ];
 
 export const LandingPage: React.FC<LandingPageProps> = ({ onSelectGame }) => {
   const videoRef = useRef<HTMLVideoElement>(null);
+  useScores(); // refresh stars when a score, name or player changes
   const [cameraActive, setCameraActive] = useState<boolean>(false);
   const [cameraFailed, setCameraFailed] = useState<boolean>(false);
   const [handDetected, setHandDetected] = useState<boolean>(false);
@@ -217,7 +74,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onSelectGame }) => {
   const [isMuted, setIsMuted] = useState<boolean>(false);
 
   // References for gesture tracking & selection timer
-  const cardElementsRef = useRef<{ [key in SelectedGame]?: HTMLDivElement | null }>({});
+  const cardElementsRef = useRef<{ [key in SelectedGame]?: HTMLElement | null }>({});
   const hoverStartTimeRef = useRef<{ game: SelectedGame; time: number } | null>(null);
   const lastTriggerTimeRef = useRef<number>(0);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -238,6 +95,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onSelectGame }) => {
       onResults: (results: any) => {
           if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
             setHandDetected(true);
+            markActivity();
             const lm = results.multiHandLandmarks[0];
 
             // Mirrored X for natural interaction
@@ -336,6 +194,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onSelectGame }) => {
     setIsMuted(muted);
   };
 
+  const currentPlayer = getCurrentPlayer();
+  const passStars = getPlayerStars(currentPlayer);
+
   return (
     <div ref={scrollRef} className="w-full h-full relative overflow-y-auto overflow-x-hidden bg-[#0a0d14] text-white select-none">
       {/* Background Hidden Video for tracking */}
@@ -416,7 +277,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onSelectGame }) => {
         <div className="flex items-center gap-2 sm:gap-4">
           <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/5 border border-white/10 text-xs">
             <Camera className={`w-3.5 h-3.5 ${cameraActive ? 'text-cyan-400 animate-pulse' : 'text-gray-400'}`} />
-            <span className="font-medium text-gray-300 text-[0.6875rem]">
+            <span className="font-medium text-gray-300 text-[0.6875rem] max-[379px]:hidden">
               {cameraActive
                 ? handDetected
                   ? 'Hand Tracked'
@@ -449,109 +310,73 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onSelectGame }) => {
 
       {/* HERO SECTION */}
       <main className="relative z-10 max-w-7xl mx-auto px-3 sm:px-6 py-6 sm:py-12 flex flex-col items-center text-center">
-        {/* AR GESTURE INTERACTION BANNER */}
-        <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/5 border border-white/10 text-xs text-gray-300 mb-6 backdrop-blur-md shadow-inner">
-          <Sparkles className="w-4 h-4 text-amber-400 animate-spin" />
-          <span>
-            <strong className="text-white">Gesture Navigation:</strong> Point at any game to charge it (point at the top / bottom edge to scroll), or <strong className="text-cyan-300">Pinch 👌</strong> / <strong className="text-amber-300">Thumbs Up 👍</strong> to start!
-          </span>
-        </div>
-
-        <h2 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-white mb-4 max-w-3xl leading-tight">
-          Play {GAMES.length} Games with <br />
+        <h2 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-white mb-2 sm:mb-3 leading-tight">
+          Play {GAMES.length} games with{' '}
           <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-300 via-indigo-300 to-violet-300">
-            Nothing but Your Hands
+            nothing but your hands
           </span>
         </h2>
-        <p className="text-sm sm:text-base text-gray-400 max-w-2xl mb-10">
-          No controllers needed. Sysol turns any laptop or phone camera into a motion controller: slice, sling, fly, pop, save goals, solve sums and test your memory.
+        <p className="text-sm sm:text-base text-slate-300 max-w-2xl mb-6 sm:mb-8">
+          {cameraFailed
+            ? 'Tap a game to play. Allow the camera to use your hands.'
+            : 'Point at a game and hold, or pinch 👌 to start it. Point at the top or bottom edge to scroll.'}
         </p>
 
-        {/* 3 GAME CARDS GRID */}
-        <div className="w-full grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6 mb-12">
-          {GAMES.map((game) => {
-            const isHovered = hoveredGame === game.id;
-            return (
-              <div
-                key={game.id}
-                ref={(el) => (cardElementsRef.current[game.id] = el)}
-                onClick={() => {
-                  sound.playVictory();
-                  onSelectGame(game.id);
-                }}
-                className={`relative group rounded-3xl p-5 sm:p-6 flex flex-col justify-between text-left transition-all duration-300 border cursor-pointer ${
-                  isHovered
-                    ? 'border-white/60 bg-white/15 scale-[1.03] shadow-2xl shadow-cyan-500/20'
-                    : 'border-white/10 bg-white/5 hover:border-white/30 hover:bg-white/10'
-                } backdrop-blur-xl`}
-              >
-                {/* Visual Glow on Hover */}
-                {isHovered && (
-                  <div className="absolute inset-0 rounded-3xl bg-gradient-to-b from-white/10 to-transparent pointer-events-none" />
-                )}
+        <PlayerPass />
 
-                {/* Card Top: Badge & Icon */}
-                <div>
-                  <div className="flex items-center justify-between mb-4">
-                    <div className="flex items-center gap-1.5">
-                      <span className={`px-2.5 py-1 rounded-full text-[0.625rem] font-extrabold uppercase tracking-wider border ${game.badgeColor}`}>
-                        {game.badge}
-                      </span>
-                      {game.isNew && (
-                        <span className="px-2 py-1 rounded-full text-[0.5625rem] font-black uppercase tracking-wider bg-gradient-to-r from-cyan-400 to-violet-400 text-black">
-                          New
-                        </span>
-                      )}
-                    </div>
-                    <span className="text-4xl filter drop-shadow-md group-hover:scale-125 transition-transform duration-300">
-                      {game.icon}
-                    </span>
-                  </div>
-
-                  <h3 className="text-2xl font-black text-white mb-2 tracking-tight group-hover:text-cyan-300 transition-colors">
-                    {game.title}
-                  </h3>
-                  <p className="text-xs text-gray-300 leading-relaxed mb-5">
-                    {game.tagline}
-                  </p>
-
-                  {/* Feature Checklist */}
-                  <div className="space-y-2 mb-6">
-                    {game.features.map((feat, idx) => (
-                      <div key={idx} className="flex items-start gap-2 text-[0.6875rem] text-gray-400">
-                        <span className="text-cyan-400 mt-0.5">✦</span>
-                        <span>{feat}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Card Action Button */}
-                <div className="pt-4 border-t border-white/10 flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    {isHovered && hoverProgress > 0 ? (
-                      <div className="flex items-center gap-2 text-xs font-bold text-cyan-400">
-                        <div className="w-4 h-4 rounded-full border-2 border-cyan-400 border-t-transparent animate-spin" />
-                        <span>Launching in {Math.round((100 - hoverProgress) * 0.012)}s...</span>
-                      </div>
-                    ) : (
-                      <span className="text-xs font-semibold text-gray-400 group-hover:text-white transition-colors">
-                        Hover or Tap to Play
-                      </span>
-                    )}
-                  </div>
-
+        {SECTIONS.map((section) => (
+          <section key={section.kind} className="w-full mb-8 sm:mb-10 text-left">
+            <div className="flex flex-wrap items-baseline gap-x-3 mb-3">
+              <h3 className="text-xl sm:text-2xl font-black text-white">{section.title}</h3>
+              <p className="text-xs sm:text-sm text-slate-400">{section.note}</p>
+            </div>
+            <div className={`grid gap-3 sm:gap-4 grid-cols-1 min-[480px]:grid-cols-2 ${section.kind === 'vr' ? '' : 'lg:grid-cols-3'}`}>
+              {GAMES.filter((g) => g.kind === section.kind).map((game) => {
+                const isHovered = hoveredGame === game.id;
+                const earned = passStars[game.id] ?? 0;
+                return (
                   <button
-                    className={`px-4 py-2 rounded-full font-bold text-xs flex items-center gap-1.5 transition-all shadow-lg ${game.buttonClass}`}
+                    key={game.id}
+                    type="button"
+                    ref={(el) => {
+                      cardElementsRef.current[game.id] = el;
+                    }}
+                    onClick={() => {
+                      sound.playVictory();
+                      onSelectGame(game.id);
+                    }}
+                    className={`relative overflow-hidden rounded-3xl p-4 sm:p-5 flex items-center gap-4 text-left border transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 ${
+                      isHovered
+                        ? 'border-cyan-300 bg-white/15 scale-[1.02] shadow-2xl shadow-cyan-500/20'
+                        : 'border-white/10 bg-white/5 hover:border-white/30 hover:bg-white/10'
+                    }`}
                   >
-                    <Play className="w-3.5 h-3.5 fill-current" />
-                    <span>Play Now</span>
+                    {isHovered && (
+                      <span className="absolute inset-y-0 left-0 bg-cyan-400/25 pointer-events-none" style={{ width: `${hoverProgress}%` }} />
+                    )}
+                    <span className="relative text-4xl sm:text-5xl shrink-0">{game.icon}</span>
+                    <span className="relative min-w-0 flex-1">
+                      <span className="flex items-center justify-between gap-2 mb-1">
+                        <span className={`px-2 py-0.5 rounded-full text-[0.625rem] font-extrabold tracking-wider border whitespace-nowrap ${game.badgeColor}`}>
+                          {game.badge}
+                        </span>
+                        {currentPlayer && (
+                          <span className="text-sm leading-none whitespace-nowrap" role="img" aria-label={`${earned} of 3 stars`}>
+                            {[0, 1, 2].map((i) => (
+                              <span key={i} className={i < earned ? 'text-amber-400' : 'text-slate-600'}>★</span>
+                            ))}
+                          </span>
+                        )}
+                      </span>
+                      <span className="block text-lg sm:text-xl font-black text-white leading-tight">{game.title}</span>
+                      <span className="block text-xs sm:text-sm text-slate-300 leading-snug mt-0.5">{game.tagline}</span>
+                    </span>
                   </button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
+                );
+              })}
+            </div>
+          </section>
+        ))}
 
         <HallOfFame order={GAMES.map((g) => ({ id: g.id, icon: g.icon }))} />
 
@@ -587,6 +412,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onSelectGame }) => {
           </div>
         </div>
       </main>
+
+      <AttractScreen games={GAMES} />
 
       {/* FOOTER */}
       <BrandFooter />

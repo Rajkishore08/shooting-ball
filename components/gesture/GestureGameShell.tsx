@@ -67,6 +67,8 @@ export interface GameResult {
   title: string;
   subtitle?: string;
   win?: boolean;
+  /** Friendly match between two people: don't put it on the leaderboard. */
+  unranked?: boolean;
 }
 
 export interface GestureGame {
@@ -75,6 +77,8 @@ export interface GestureGame {
   hud(): HudState;
   isOver(): boolean;
   result?(): GameResult;
+  /** Set by the shell when a round is started with one or two people. */
+  players?: 1 | 2;
   /** Set by the shell: bottom edge of the score panel, for games that draw near the top. */
   safeTop?: number;
   /** Return false to stop the open-palm exit (e.g. when open palm is a move in the game). */
@@ -97,6 +101,8 @@ interface ShellProps {
   createGame: () => GestureGame;
   onExitToPortal?: () => void;
   maxHands?: 1 | 2;
+  /** Offer a two-person match: two raised hands start it. */
+  twoPlayer?: boolean;
   /** How dark the webcam feed is drawn, 0 (clear) … 1 (black). */
   videoDim?: number;
 }
@@ -107,6 +113,7 @@ const PALM_EXIT_MS = 5000;
 const THUMBS_RESTART_MS = 800;
 const RESULTS_LOCK_MS = 2000; // ignore thumbs-up right after game over so players see their score
 const HAND_RAISE_MS = 1200;
+const TWO_PLAYER_RAISE_MS = 2500; // time for the second person to put their hand up
 const COUNTDOWN_MS = 3000;
 const HAND_CONNECTIONS: [number, number][] = [
   [0, 1], [1, 2], [2, 3], [3, 4],
@@ -130,6 +137,7 @@ export const GestureGameShell: React.FC<ShellProps> = ({
   createGame,
   onExitToPortal,
   maxHands = 1,
+  twoPlayer = false,
   videoDim = 0.72
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -158,6 +166,8 @@ export const GestureGameShell: React.FC<ShellProps> = ({
   const thumbsStartRef = useRef<number | null>(null);
   const overAtRef = useRef<number | null>(null);
   const raiseStartRef = useRef<number | null>(null);
+  const twoHandsSinceRef = useRef<number | null>(null);
+  const [handsUp, setHandsUp] = useState(0);
   const countdownStartRef = useRef<number>(0);
   const onExitRef = useRef(onExitToPortal);
   onExitRef.current = onExitToPortal;
@@ -191,8 +201,12 @@ export const GestureGameShell: React.FC<ShellProps> = ({
     return () => window.clearTimeout(t);
   }, [phase, over]);
 
-  const beginCountdown = () => {
+  const beginCountdown = (players?: 1 | 2) => {
     if (phaseRef.current === 'countdown') return;
+    if (players && gameRef.current) {
+      gameRef.current.players = players;
+      gameRef.current.reset(sizeRef.current.w, sizeRef.current.h);
+    }
     countdownStartRef.current = performance.now();
     setCountdown(3);
     setPhase('countdown');
@@ -300,6 +314,17 @@ export const GestureGameShell: React.FC<ShellProps> = ({
 
       // 2. Build hand input.
       const raw = rawHandsRef.current;
+      // The tracker can list two hands in either order from frame to frame; keep each in its slot.
+      const was = smoothRef.current;
+      if (raw.length === 2 && was.length === 2) {
+        const at = (h: (typeof raw)[0]) => {
+          const p = (view ? view.map([h.lm[9]]) : [h.lm[9]])[0];
+          return { x: (1 - p.x) * W, y: p.y * H };
+        };
+        const [a, b] = raw.map(at);
+        const d = (p: Pt, q: Pt) => Math.hypot(p.x - q.x, p.y - q.y);
+        if (d(a, was[1].palm) + d(b, was[0].palm) < d(a, was[0].palm) + d(b, was[1].palm)) raw.reverse();
+      }
       const videoAspect = video?.videoWidth ? video.videoWidth / video.videoHeight : 16 / 9;
       const hands: TrackedHand[] = raw.map((h, i) => {
         const pts = (view ? view.map(h.lm) : h.lm).map((p) => ({ x: (1 - p.x) * W, y: p.y * H }));
@@ -338,12 +363,15 @@ export const GestureGameShell: React.FC<ShellProps> = ({
       if (phaseRef.current === 'intro' && !loadingRef.current) {
         if (primary) {
           if (!raiseStartRef.current) raiseStartRef.current = now;
-          const pct = Math.min(100, ((now - raiseStartRef.current) / HAND_RAISE_MS) * 100);
+          const pct = Math.min(100, ((now - raiseStartRef.current) / (twoPlayer ? TWO_PLAYER_RAISE_MS : HAND_RAISE_MS)) * 100);
           setRaiseProgress(pct);
+          if (hands.length < 2) twoHandsSinceRef.current = null;
+          else twoHandsSinceRef.current ??= now;
+          setHandsUp(hands.length);
           if (pct >= 100) {
             raiseStartRef.current = null;
             setRaiseProgress(0);
-            beginRef.current();
+            beginRef.current(twoPlayer && twoHandsSinceRef.current && now - twoHandsSinceRef.current > 400 ? 2 : 1);
           }
         } else if (raiseStartRef.current) {
           raiseStartRef.current = null;
@@ -440,7 +468,7 @@ export const GestureGameShell: React.FC<ShellProps> = ({
       cancelAnimationFrame(raf);
       ro.disconnect();
     };
-  }, [gameId, videoDim]);
+  }, [gameId, videoDim, twoPlayer]);
 
   // --- Pointer fallback (mouse / touch) ----------------------------------
   const toLocal = (e: React.PointerEvent) => {
@@ -617,15 +645,27 @@ export const GestureGameShell: React.FC<ShellProps> = ({
                 <span className={`text-4xl ${raiseProgress > 0 ? '' : 'animate-bounce'}`}>✋</span>
               </div>
               <p className="text-base font-bold text-white">
-                {cameraError ? 'No camera found: tap Start to play with touch / mouse' : 'Raise your hand to start'}
+                {cameraError ? 'No camera found: tap Start to play with touch / mouse' : twoPlayer
+                  ? handsUp === 2
+                    ? 'Two hands: 2-player match!'
+                    : 'One hand: play the AI. Two hands: play a friend'
+                  : 'Raise your hand to start'}
               </p>
               <button
-                onClick={() => beginCountdown()}
+                onClick={() => beginCountdown(1)}
                 className="px-6 py-2.5 rounded-full font-bold text-sm text-black flex items-center gap-2"
                 style={{ background: accent }}
               >
                 <Play className="w-4 h-4 fill-current" /> Start
               </button>
+              {twoPlayer && !cameraError && (
+                <button
+                  onClick={() => beginCountdown(2)}
+                  className="px-5 py-2 rounded-full font-bold text-sm text-slate-100 bg-white/10 border border-white/15 hover:bg-white/20"
+                >
+                  🙌 2 players
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -653,8 +693,8 @@ export const GestureGameShell: React.FC<ShellProps> = ({
             <p className="text-[0.625rem] uppercase tracking-[0.25em] font-bold mb-1" style={{ color: accent }}>{title}</p>
             <h2 className="text-3xl font-black text-white mb-1">{over.title}</h2>
             {over.subtitle && <p className="text-sm text-slate-400 mb-3">{over.subtitle}</p>}
-            <p className="text-5xl font-black text-white tabular-nums mb-4">{over.score.toLocaleString()}</p>
-            <ScoreSubmission key={over.round} gameId={gameId} score={over.score} accent={accent} />
+            {!over.unranked && <p className="text-5xl font-black text-white tabular-nums mb-2">{over.score.toLocaleString()}</p>}
+            {!over.unranked && <ScoreSubmission key={over.round} gameId={gameId} score={over.score} accent={accent} />}
             <button
               onClick={restart}
               className="relative mt-4 w-full overflow-hidden px-4 py-3 rounded-full font-bold text-sm text-black flex items-center justify-center gap-2"

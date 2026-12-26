@@ -1,3 +1,5 @@
+import { createHash } from 'crypto';
+import { readFileSync } from 'fs';
 import path from 'path';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
@@ -29,6 +31,26 @@ const localApi = (): Plugin => ({
   }
 });
 
+/**
+ * Writes sw.js, a small service worker, so the arcade keeps working when expo Wi-Fi drops.
+ * App files are stored on the first visit; hand-tracking files and fonts when first used.
+ */
+const offline = (): Plugin => ({
+  name: 'offline',
+  apply: 'build',
+  generateBundle(_opts, bundle) {
+    const files = ['/', '/favicon.svg', ...Object.keys(bundle).filter((f) => /\.(js|css)$/.test(f)).map((f) => '/' + f)];
+    const version = createHash('sha256').update(files.join()).digest('hex').slice(0, 10);
+    this.emitFile({
+      type: 'asset',
+      fileName: 'sw.js',
+      source: readFileSync('./scripts/sw.template.js', 'utf8')
+        .replace('__VERSION__', JSON.stringify(version))
+        .replace('__FILES__', JSON.stringify(files))
+    });
+  }
+});
+
 export default defineConfig(({ command, mode }) => {
   // Server-side only. Never add keys to `define`: that publishes them in the browser bundle.
   if (command === 'serve') {
@@ -38,7 +60,8 @@ export default defineConfig(({ command, mode }) => {
   }
   return {
     server: { port: 3000, host: '0.0.0.0' },
-    plugins: [react(), localApi()],
+    plugins: [react(), localApi(), offline()],
+    build: { chunkSizeWarningLimit: 800 }, // three.js, loaded only for the VR games,
     resolve: { alias: { '@': path.resolve(__dirname, '.') } }
   };
 });

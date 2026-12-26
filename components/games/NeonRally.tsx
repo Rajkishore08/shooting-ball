@@ -26,7 +26,10 @@ class NeonRallyGame implements GestureGame {
   ball = { d: 0, a: 0, vd: 0, va: 0, smash: false };
   trail: { d: number; a: number; smash: boolean }[] = [];
   player = { a: 300, prevA: 300, vel: 0 };
-  cpu = { a: 300 };
+  cpu = { a: 300, prevA: 300, vel: 0 };
+  players: 1 | 2 = 1;
+  /** Two-player: is the far player pinching? */
+  farSmash = false;
   playerPts = 0;
   cpuPts = 0;
   score = 0;
@@ -67,7 +70,8 @@ class NeonRallyGame implements GestureGame {
     this.layout(W, H);
     this.playerPts = this.cpuPts = this.score = this.rally = this.bestRally = 0;
     this.player = { a: this.S / 2, prevA: this.S / 2, vel: 0 };
-    this.cpu = { a: this.S / 2 };
+    this.cpu = { a: this.S / 2, prevA: this.S / 2, vel: 0 };
+    this.farSmash = false;
     this.over = false;
     this.fx.clear();
     this.time = 0;
@@ -103,13 +107,14 @@ class NeonRallyGame implements GestureGame {
     if (player) {
       this.playerPts++;
       this.score += 100 + this.rally * 5;
-      this.say(`Point! ${this.playerPts} – ${this.cpuPts}`, 1.4);
+      this.say(`${this.players === 2 ? 'Player 1 scores' : 'Point!'} ${this.playerPts} – ${this.cpuPts}`, 1.4);
       sound.playComboJingle(this.playerPts + 2);
       this.serveDir = -1;
     } else {
       this.cpuPts++;
-      this.say(`CPU scores ${this.playerPts} – ${this.cpuPts}`, 1.4);
-      sound.playStrike();
+      this.say(`${this.players === 2 ? 'Player 2' : 'CPU'} scores ${this.playerPts} – ${this.cpuPts}`, 1.4);
+      if (this.players === 2) sound.playComboJingle(this.cpuPts + 2);
+      else sound.playStrike();
       this.serveDir = 1;
     }
     if (this.playerPts >= WIN_POINTS || this.cpuPts >= WIN_POINTS) {
@@ -133,14 +138,20 @@ class NeonRallyGame implements GestureGame {
     const r = this.ballR;
 
     // --- Player paddle
-    if (input.cursor) {
-      const target = this.horizontal ? input.cursor.y : input.cursor.x;
+    // Two players: each hand belongs to the half of the screen it is in.
+    const near = (h: { palm: { x: number; y: number } }) =>
+      this.horizontal ? h.palm.x < this.W / 2 : h.palm.y > this.inset + (this.H - this.inset) / 2;
+    const mine = this.players === 2 ? input.hands.find(near) : undefined;
+    const theirs = this.players === 2 ? input.hands.find((h) => !near(h)) : undefined;
+    const cursor = this.players === 2 && input.hands.length ? mine?.index : input.cursor;
+    if (cursor) {
+      const target = this.horizontal ? cursor.y : cursor.x;
       this.player.a += (target - this.player.a) * Math.min(1, dt * 20);
     }
     this.player.a = clamp(this.player.a, half, this.S - half);
     this.player.vel = dt > 0 ? (this.player.a - this.player.prevA) / dt : 0;
     this.player.prevA = this.player.a;
-    const smashing = input.action;
+    const smashing = this.players === 2 && input.hands.length ? !!mine?.pinching : input.action;
 
     // --- CPU paddle: tracks a slightly wrong prediction, gets sharper as it falls behind.
     const skill = 0.55 + Math.min(0.35, (this.playerPts - this.cpuPts) * 0.06 + this.playerPts * 0.03);
@@ -154,9 +165,16 @@ class NeonRallyGame implements GestureGame {
       if (pa > span) pa = 2 * span - pa;
       cpuTarget = pa + Math.sin(this.time * 1.7) * half * (1.1 - skill);
     }
-    const diff = cpuTarget - this.cpu.a;
-    this.cpu.a += clamp(diff, -cpuSpeed * dt, cpuSpeed * dt);
+    if (this.players === 2) {
+      if (theirs) this.cpu.a += ((this.horizontal ? theirs.index.y : theirs.index.x) - this.cpu.a) * Math.min(1, dt * 20);
+      this.farSmash = !!theirs?.pinching;
+    } else {
+      const diff = cpuTarget - this.cpu.a;
+      this.cpu.a += clamp(diff, -cpuSpeed * dt, cpuSpeed * dt);
+    }
     this.cpu.a = clamp(this.cpu.a, half, this.S - half);
+    this.cpu.vel = dt > 0 && this.players === 2 ? (this.cpu.a - this.cpu.prevA) / dt : 0;
+    this.cpu.prevA = this.cpu.a;
 
     // --- Ball
     if (dt > 0 && !this.over) {
@@ -184,7 +202,7 @@ class NeonRallyGame implements GestureGame {
           const off = (this.ball.a - this.cpu.a) / half;
           if (Math.abs(off) <= 1.1) {
             this.ball.d = cd - 7 - r;
-            this.hit(off, 0, false, -1);
+            this.hit(off, this.cpu.vel, this.farSmash, -1);
           }
         }
         if (this.ball.d < -r * 2) { this.pointTo(false); break; }
@@ -227,13 +245,13 @@ class NeonRallyGame implements GestureGame {
     ctx.fillText(String(this.cpuPts), cs.x, cs.y);
     ctx.font = '700 12px Roboto, system-ui';
     ctx.fillStyle = 'rgba(255,255,255,0.35)';
-    ctx.fillText('YOU', ps.x, ps.y + Math.min(W, H) * 0.11);
-    ctx.fillText('SYSOL AI', cs.x, cs.y + Math.min(W, H) * 0.11);
+    ctx.fillText(this.players === 2 ? 'PLAYER 1' : 'YOU', ps.x, ps.y + Math.min(W, H) * 0.11);
+    ctx.fillText(this.players === 2 ? 'PLAYER 2' : 'SYSOL AI', cs.x, cs.y + Math.min(W, H) * 0.11);
     ctx.restore();
 
     // paddles
     this.drawPaddle(ctx, this.margin, this.player.a, ACCENT, smashing);
-    this.drawPaddle(ctx, this.L - this.margin, this.cpu.a, CPU_COLOR, false);
+    this.drawPaddle(ctx, this.L - this.margin, this.cpu.a, CPU_COLOR, this.farSmash);
 
     // trail + ball
     ctx.save();
@@ -318,7 +336,7 @@ class NeonRallyGame implements GestureGame {
   hud(): HudState {
     return {
       score: this.score,
-      level: `You ${this.playerPts} – ${this.cpuPts} AI`,
+      level: this.players === 2 ? `P1 ${this.playerPts} – ${this.cpuPts} P2` : `You ${this.playerPts} – ${this.cpuPts} AI`,
       extra: this.rally > 1 ? `Rally ${this.rally}` : undefined,
       message: this.time < this.messageUntil ? this.message : undefined
     };
@@ -330,6 +348,13 @@ class NeonRallyGame implements GestureGame {
 
   result() {
     const win = this.playerPts > this.cpuPts;
+    if (this.players === 2)
+      return {
+        title: `Player ${win ? 1 : 2} Wins!`,
+        subtitle: `Final ${this.playerPts} – ${this.cpuPts} · longest rally ${this.bestRally}`,
+        win: true,
+        unranked: true
+      };
     return {
       title: win ? 'You Win!' : 'AI Wins',
       subtitle: `Final ${this.playerPts} – ${this.cpuPts} · longest rally ${this.bestRally}`,
@@ -343,7 +368,9 @@ const NeonRally: React.FC<{ onExitToPortal?: () => void }> = ({ onExitToPortal }
     gameId="neonrally"
     title="Neon Rally"
     accent={ACCENT}
-    tagline="Beat the Sysol AI in a glowing paddle duel. First to 5 points wins."
+    maxHands={2}
+    twoPlayer
+    tagline="Beat the Sysol AI, or a friend, in a glowing paddle duel. First to 5 points wins."
     icon="🏓"
     onExitToPortal={onExitToPortal}
     createGame={() => new NeonRallyGame()}
